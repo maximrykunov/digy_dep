@@ -25,6 +25,16 @@ pub struct Block {
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub struct BlockDetail {
+    pub blockchain_key: String,
+    pub number: i64,
+    pub block_hash: String,
+    pub issued_at: DateTime<Utc>,
+    pub confirmation_status: String,
+    pub metadata: serde_json::Value,
+}
+
+#[derive(Debug, Clone, FromRow)]
 pub struct Asset {
     pub key: String,
     pub name: String,
@@ -358,6 +368,65 @@ pub async fn list_all_recent_blocks(pool: &PgPool, limit: i64) -> Result<Vec<Blo
     .fetch_all(pool)
     .await
     .context("не удалось прочитать блоки")
+}
+
+pub async fn count_blocks(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+) -> Result<i64> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM blocks
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND ($2::text IS NULL OR confirmation_status = $2)",
+    )
+    .bind(chain)
+    .bind(status)
+    .fetch_one(pool)
+    .await
+    .context("не удалось посчитать блоки")
+}
+
+pub async fn list_blocks_page(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Block>> {
+    sqlx::query_as::<_, Block>(
+        "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status
+         FROM blocks
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND ($2::text IS NULL OR confirmation_status = $2)
+         ORDER BY issued_at DESC, number DESC
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(chain)
+    .bind(status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать страницу блоков")
+}
+
+pub async fn get_block(
+    pool: &PgPool,
+    blockchain_key: &str,
+    number: i64,
+) -> Result<Option<BlockDetail>> {
+    sqlx::query_as::<_, BlockDetail>(
+        "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status, metadata
+         FROM blocks
+         WHERE blockchain_key = $1 AND number = $2",
+    )
+    .bind(blockchain_key)
+    .bind(number)
+    .fetch_optional(pool)
+    .await
+    .context("не удалось прочитать блок")
 }
 
 pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUser>> {

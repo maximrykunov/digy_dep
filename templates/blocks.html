@@ -3,10 +3,31 @@
 {% block title %}blocks — digy_dep{% endblock %}
 
 {% block content %}
-  <h1>{{ title }}</h1>
-  {% if let Some(chain) = chain %}
-    <p class="muted">{{ chain.key }} · processed_height={{ chain.processed_height }}, node_height={{ chain.node_height }}</p>
-  {% endif %}
+  <h1>Блоки</h1>
+
+  <form class="filters" method="get" action="/blocks">
+    <label>
+      Сеть
+      <select name="chain">
+        <option value="">все</option>
+        {% for item in chains %}
+          <option value="{{ item.key }}" {% if item.key == chain %}selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Статус
+      <select name="status">
+        <option value="">все</option>
+        {% for item in statuses %}
+          <option value="{{ item }}" {% if *item == status %}selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Показать</button>
+  </form>
+
+  <p>Найдено: {{ found_count }}</p>
 
   {% if blocks.is_empty() %}
     <p class="empty">Сохранённых блоков пока нет. Они появятся, когда заработают воркеры чтения.</p>
@@ -24,14 +45,24 @@
       <tbody>
         {% for block in blocks %}
           <tr>
-            <td><a href="/blockchains/{{ block.blockchain_key }}/blocks">{{ block.blockchain_key }}</a></td>
-            <td>{{ block.number }}</td>
-            <td>{{ block.block_hash }}</td>
+            <td><a href="/blocks?chain={{ block.blockchain_key }}">{{ block.blockchain_key }}</a></td>
+            <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}">{{ block.number }}</a></td>
+            <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}">{{ block.block_hash }}</a></td>
             <td>{{ block.issued_at }}</td>
             <td>{{ block.confirmation_status }}</td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+
+    <div class="pager">
+      {% if let Some(href) = prev_href %}
+        <a class="button secondary" href="{{ href }}">Назад</a>
+      {% endif %}
+      <span class="muted">Страница {{ page }}</span>
+      {% if let Some(href) = next_href %}
+        <a class="button secondary" href="{{ href }}">Вперёд</a>
+      {% endif %}
+    </div>
   {% endif %}
 {% endblock %}

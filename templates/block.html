@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+
+{% block title %}block {{ block.blockchain_key }} {{ block.number }} — digy_dep{% endblock %}
+
+{% block content %}
+  <p><a href="/blocks">Назад к списку</a></p>
+  <h1>Блок {{ block.blockchain_key }} #{{ block.number }}</h1>
+  <table>
+    <tbody>
+      <tr><th>Сеть</th><td><a href="/blocks?chain={{ block.blockchain_key }}">{{ block.blockchain_key }}</a></td></tr>
+      <tr><th>Номер</th><td>{{ block.number }}</td></tr>
+      <tr><th>Хеш</th><td>{{ block.block_hash }}</td></tr>
+      <tr><th>Время</th><td>{{ block.issued_at }}</td></tr>
+      <tr><th>Статус</th><td>{{ block.confirmation_status }}</td></tr>
+      <tr><th>parent_hash</th><td>{{ block.parent_hash }}</td></tr>
+      <tr><th>timestamp</th><td>{{ block.timestamp }}</td></tr>
+    </tbody>
+  </table>
+{% endblock %}
