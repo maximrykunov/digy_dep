@@ -1,9 +1,13 @@
+use std::time::Duration;
+
 use anyhow::{Context, Result, anyhow};
 use chrono::{TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ChainBlock, ChainClient, metadata};
+
+const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct EthClient {
     rpc_url: String,
@@ -14,7 +18,10 @@ impl EthClient {
     pub fn new(rpc_url: impl Into<String>) -> Self {
         Self {
             rpc_url: rpc_url.into(),
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .timeout(RPC_TIMEOUT)
+                .build()
+                .expect("HTTP client for Ethereum RPC"),
         }
     }
 

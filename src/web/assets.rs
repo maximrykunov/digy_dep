@@ -5,7 +5,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
 
-use crate::db::{self, Asset, AssetBlockchain, Blockchain};
+use digy_dep::db::{self, Asset, AssetBlockchain, Blockchain};
 use crate::policy::{Action, CurrentUser, Nav};
 
 use super::{checked, finish_save, found, render, require, require_key, AppError, AppState, AuthUser, FormMeta};

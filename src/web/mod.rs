@@ -16,7 +16,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::auth;
-use crate::db;
+use digy_dep::db;
 use crate::policy::{Action, CurrentUser};
 
 #[derive(Clone)]

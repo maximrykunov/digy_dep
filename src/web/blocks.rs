@@ -4,7 +4,7 @@ use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
 
-use crate::db::{self, Block, Blockchain};
+use digy_dep::db::{self, Block, Blockchain};
 use crate::policy::{Action, Nav};
 
 use super::{found, render, require, AppError, AppState, AuthUser};

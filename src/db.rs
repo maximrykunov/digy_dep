@@ -500,3 +500,132 @@ pub async fn upsert_seed_admin_user(
     .context("не удалось записать seed-пользователя")?;
     Ok(())
 }
+
+use std::collections::BTreeSet;
+
+use crate::chain::ChainBlock;
+
+pub async fn list_block_numbers_from(
+    pool: &PgPool,
+    blockchain_key: &str,
+    from_number: i64,
+) -> Result<BTreeSet<i64>> {
+    let numbers = sqlx::query_scalar::<_, i64>(
+        "SELECT number FROM blocks
+         WHERE blockchain_key = $1 AND number >= $2
+         ORDER BY number",
+    )
+    .bind(blockchain_key)
+    .bind(from_number)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать номера блоков")?;
+    Ok(numbers.into_iter().collect())
+}
+
+pub async fn list_pending_blocks_in_window(
+    pool: &PgPool,
+    blockchain_key: &str,
+    from_number: i64,
+    to_number: i64,
+) -> Result<Vec<Block>> {
+    sqlx::query_as::<_, Block>(
+        "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status
+         FROM blocks
+         WHERE blockchain_key = $1
+           AND confirmation_status = 'pending'
+           AND number BETWEEN $2 AND $3
+         ORDER BY number",
+    )
+    .bind(blockchain_key)
+    .bind(from_number)
+    .bind(to_number)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать pending-блоки")
+}
+
+pub async fn upsert_pending_block(
+    pool: &PgPool,
+    blockchain_key: &str,
+    block: &ChainBlock,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO blocks (
+             blockchain_key, block_hash, number, issued_at, confirmation_status, metadata
+         ) VALUES ($1, $2, $3, $4, 'pending', $5)
+         ON CONFLICT (blockchain_key, number) DO UPDATE
+         SET block_hash = EXCLUDED.block_hash,
+             issued_at = EXCLUDED.issued_at,
+             metadata = EXCLUDED.metadata,
+             confirmation_status = 'pending',
+             updated_at = now()
+         WHERE blocks.block_hash IS DISTINCT FROM EXCLUDED.block_hash",
+    )
+    .bind(blockchain_key)
+    .bind(&block.hash)
+    .bind(block.number)
+    .bind(block.issued_at)
+    .bind(&block.metadata)
+    .execute(pool)
+    .await
+    .context("не удалось сохранить блок")?;
+    Ok(())
+}
+
+pub async fn confirm_blocks_up_to(
+    pool: &PgPool,
+    blockchain_key: &str,
+    max_number: i64,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE blocks
+         SET confirmation_status = 'confirmed', updated_at = now()
+         WHERE blockchain_key = $1
+           AND confirmation_status = 'pending'
+           AND number <= $2",
+    )
+    .bind(blockchain_key)
+    .bind(max_number)
+    .execute(pool)
+    .await
+    .context("не удалось подтвердить блоки")?;
+    Ok(())
+}
+
+pub async fn max_confirmed_height(pool: &PgPool, blockchain_key: &str) -> Result<i64> {
+    let height = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT MAX(number) FROM blocks
+         WHERE blockchain_key = $1 AND confirmation_status = 'confirmed'",
+    )
+    .bind(blockchain_key)
+    .fetch_one(pool)
+    .await
+    .context("не удалось прочитать confirmed_height")?;
+    Ok(height.unwrap_or(0))
+}
+
+pub async fn update_chain_heights(
+    pool: &PgPool,
+    blockchain_key: &str,
+    processed_height: i64,
+    confirmed_height: i64,
+    node_height: i64,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE blockchains
+         SET processed_height = $2,
+             confirmed_height = $3,
+             node_height = $4,
+             updated_at = now()
+         WHERE key = $1",
+    )
+    .bind(blockchain_key)
+    .bind(processed_height)
+    .bind(confirmed_height)
+    .bind(node_height)
+    .execute(pool)
+    .await
+    .context("не удалось обновить высоты сети")?;
+    Ok(())
+}

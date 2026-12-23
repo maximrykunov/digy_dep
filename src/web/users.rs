@@ -6,7 +6,7 @@ use axum::Router;
 use serde::Deserialize;
 
 use crate::auth;
-use crate::db::{self, AdminUser};
+use digy_dep::db::{self, AdminUser};
 use crate::policy::{self, Action, CurrentUser, Nav};
 
 use super::{checked, finish_save, found, render, require, AppError, AppState, AuthUser, FormMeta};

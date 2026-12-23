@@ -5,9 +5,10 @@
 Сейчас готовы:
 - этап 1: каркас, PostgreSQL, миграции и seed для Ethereum и Tron
 - этап 2: клиенты `EthClient` и `TronClient`
+- этап 3: воркеры чтения блоков
 - этап 4: админка на axum
 
-Этап 3 (воркеры) ещё впереди. Поэтому Start/Stop пока только пишет флаг `enabled` в базу, а страница блоков показывает пустой список.
+Start/Stop включает и выключает воркер сети. После `cargo run` супервизор сам поднимает сети с `enabled = true`, и на странице блоков появляются свежие шапки.
 
 ## Что уже есть
 
@@ -15,6 +16,8 @@
 - seed: ETH, TRX, USDT в сетях Ethereum и Tron
 - клиенты Ethereum и Tron читают последний блок и блок по номеру
 - RPC берётся из `ETH_RPC_URL` / `TRON_RPC_URL`, а если переменная пустая — из `blockchains.node_url`
+- воркеры читают шапки блоков, пишут их в `blocks` и двигают курсор сети
+- супервизор каждые 2 секунды смотрит `blockchains.enabled` и поднимает или гасит воркер сети
 - админка: меню `blockchains`, `assets`, `blocks`, `admin_users`
 - Start/Stop сетей, просмотр последних блоков
 - `blockchains`, `assets`, `asset_blockchains` и `admin_users`: список, создание и редактирование
@@ -44,6 +47,12 @@ cargo run
 
 ```bash
 cargo test --test chain_clients
+```
+
+Проверить воркеры без живой ноды:
+
+```bash
+cargo test --test worker_logic --test worker_store --test worker_cycle --test worker_supervisor
 ```
 
 Админка откроется на [http://127.0.0.1:8080](http://127.0.0.1:8080).
@@ -77,8 +86,10 @@ TRON_RPC_URL=
 
 ## Дальше по плану
 
+Подробные договорённости лежат в [`docs/plan.md`](docs/plan.md).
+
 1. Каркас и БД — готово
 2. Клиенты `EthClient` и `TronClient` — готово
-3. Воркеры чтения блоков
+3. Воркеры чтения блоков — готово
 4. Админка на axum — готово в первой версии
 5. Разбор транзакций и фильтр по контрактам

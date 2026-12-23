@@ -1,9 +1,9 @@
 mod auth;
-mod db;
 mod policy;
 mod web;
 
 use anyhow::{Context, Result};
+use digy_dep::db;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
@@ -18,7 +18,7 @@ async fn main() -> Result<()> {
         .unwrap_or_else(|_| "digy-dep-dev-session-secret".to_string());
 
     let pool = PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(16)
         .connect(&database_url)
         .await
         .context("не удалось подключиться к PostgreSQL")?;
@@ -29,6 +29,11 @@ async fn main() -> Result<()> {
         .context("не удалось накатить миграции")?;
 
     seed(&pool).await?;
+
+    let worker_pool = pool.clone();
+    tokio::spawn(async move {
+        digy_dep::worker::supervisor::run_supervisor(worker_pool).await;
+    });
 
     let app = web::router(pool, session_secret);
     let listener = tokio::net::TcpListener::bind(&admin_addr)
