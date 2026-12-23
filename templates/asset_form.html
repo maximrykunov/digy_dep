@@ -1,0 +1,22 @@
+{% extends "form_page.html" %}
+
+{% block fields %}
+  <label for="key">Ключ</label>
+  {% if key_readonly %}
+    <input id="key" type="text" value="{{ asset.key }}" readonly>
+  {% else %}
+    <input id="key" name="key" type="text" value="{{ asset.key }}" required>
+  {% endif %}
+
+  <label for="name">Имя</label>
+  <input id="name" name="name" type="text" value="{{ asset.name }}" required>
+
+  <label for="code">Код</label>
+  <input id="code" name="code" type="text" value="{{ asset.code }}" required>
+
+  <label for="symbol">Символ</label>
+  <input id="symbol" name="symbol" type="text" value="{{ asset.symbol }}" required>
+
+  <label for="display_precision">Точность отображения</label>
+  <input id="display_precision" name="display_precision" type="number" min="0" value="{{ asset.display_precision }}" required>
+{% endblock %}

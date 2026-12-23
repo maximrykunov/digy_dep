@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+
+{% block title %}blocks — digy_dep{% endblock %}
+
+{% block content %}
+  <h1>{{ title }}</h1>
+  {% if let Some(chain) = chain %}
+    <p class="muted">{{ chain.key }} · processed_height={{ chain.processed_height }}, node_height={{ chain.node_height }}</p>
+  {% endif %}
+
+  {% if blocks.is_empty() %}
+    <p class="empty">Сохранённых блоков пока нет. Они появятся, когда заработают воркеры чтения.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>Сеть</th>
+          <th>Номер</th>
+          <th>Хеш</th>
+          <th>Время</th>
+          <th>Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for block in blocks %}
+          <tr>
+            <td><a href="/blockchains/{{ block.blockchain_key }}/blocks">{{ block.blockchain_key }}</a></td>
+            <td>{{ block.number }}</td>
+            <td>{{ block.block_hash }}</td>
+            <td>{{ block.issued_at }}</td>
+            <td>{{ block.confirmation_status }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}

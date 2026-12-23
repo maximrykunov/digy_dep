@@ -2,7 +2,7 @@
 -- Повторный запуск безопасен: уже существующие ключи не перезаписываются.
 
 INSERT INTO blockchains (
-    key, name, node_url, adapter, min_confirmations, enabled, options
+    key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs, options
 ) VALUES
     (
         'ethereum',
@@ -11,6 +11,7 @@ INSERT INTO blockchains (
         'ethereum',
         12,
         TRUE,
+        12,
         '{"poll_interval_secs": 12}'::jsonb
     ),
     (
@@ -20,6 +21,7 @@ INSERT INTO blockchains (
         'tron',
         19,
         TRUE,
+        3,
         '{"poll_interval_secs": 3}'::jsonb
     )
 ON CONFLICT (key) DO NOTHING;
@@ -65,3 +67,5 @@ INSERT INTO asset_blockchains (
         TRUE
     )
 ON CONFLICT (key) DO NOTHING;
+
+-- Пользователи админки создаются в Rust: пароль нужно захэшировать.

@@ -1,0 +1,34 @@
+{% extends "form_page.html" %}
+
+{% block fields %}
+  <label for="key">Ключ</label>
+  {% if key_readonly %}
+    <input id="key" type="text" value="{{ chain.key }}" readonly>
+  {% else %}
+    <input id="key" name="key" type="text" value="{{ chain.key }}" required>
+  {% endif %}
+
+  <label for="name">Имя</label>
+  <input id="name" name="name" type="text" value="{{ chain.name }}" required>
+
+  <label for="adapter">Adapter</label>
+  <select id="adapter" name="adapter">
+    {% for adapter in adapters %}
+      <option value="{{ adapter }}" {% if chain.adapter == *adapter %}selected{% endif %}>{{ adapter }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="node_url">RPC URL</label>
+  <input id="node_url" name="node_url" type="text" value="{{ chain.node_url }}" required>
+
+  <label for="poll_interval_secs">Интервал опроса, секунды</label>
+  <input id="poll_interval_secs" name="poll_interval_secs" type="number" min="1" value="{{ chain.poll_interval_secs }}" required>
+
+  <label for="min_confirmations">Минимум подтверждений</label>
+  <input id="min_confirmations" name="min_confirmations" type="number" min="0" value="{{ chain.min_confirmations }}" required>
+
+  <label>
+    <input type="checkbox" name="enabled" value="1" {% if chain.enabled %}checked{% endif %}>
+    Включена
+  </label>
+{% endblock %}

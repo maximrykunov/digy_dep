@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+
+{% block title %}admin_users — digy_dep{% endblock %}
+
+{% block content %}
+  <div class="toolbar">
+    <h1>admin_users</h1>
+    {% if nav.can_manage_admin_users %}
+      <a class="button" href="/admin_users/new">Добавить</a>
+    {% endif %}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Username</th>
+        <th>Email</th>
+        <th>Роль</th>
+        <th>Статус</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for user in users %}
+        <tr>
+          <td>{{ user.id }}</td>
+          <td>{{ user.username }}</td>
+          <td>{{ user.email }}</td>
+          <td>{{ user.role }}</td>
+          <td>
+            {% if user.enabled %}
+              <span class="ok">включён</span>
+            {% else %}
+              <span class="off">выключен</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if nav.can_manage_admin_users %}
+              <a class="button secondary" href="/admin_users/{{ user.id }}/edit">Изменить</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

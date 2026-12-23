@@ -1,0 +1,89 @@
+{% extends "layout.html" %}
+
+{% block title %}assets — digy_dep{% endblock %}
+
+{% block content %}
+  <div class="toolbar">
+    <h1>assets</h1>
+    {% if nav.can_manage_assets %}
+      <a class="button" href="/assets/new">Добавить</a>
+    {% endif %}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Ключ</th>
+        <th>Имя</th>
+        <th>Код</th>
+        <th>Символ</th>
+        <th>Точность</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for asset in assets %}
+        <tr>
+          <td>{{ asset.key }}</td>
+          <td>{{ asset.name }}</td>
+          <td>{{ asset.code }}</td>
+          <td>{{ asset.symbol }}</td>
+          <td>{{ asset.display_precision }}</td>
+          <td>
+            {% if nav.can_manage_assets %}
+              <a class="button secondary" href="/assets/{{ asset.key }}/edit">Изменить</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="toolbar">
+    <h2>asset_blockchains</h2>
+    {% if nav.can_manage_assets %}
+      <a class="button" href="/asset_blockchains/new">Добавить</a>
+    {% endif %}
+  </div>
+  <p class="muted">Адрес контракта хранится в связке актива и сети.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Ключ</th>
+        <th>Актив</th>
+        <th>Сеть</th>
+        <th>Тип</th>
+        <th>Стандарт</th>
+        <th>Decimals</th>
+        <th>Контракт</th>
+        <th>Статус</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in asset_blockchains %}
+        <tr>
+          <td>{{ row.key }}</td>
+          <td>{{ row.symbol }}</td>
+          <td>{{ row.blockchain_key }}</td>
+          <td>{{ row.kind }}</td>
+          <td>{{ row.token_standard }}</td>
+          <td>{{ row.decimals }}</td>
+          <td>{{ row.contract }}</td>
+          <td>
+            {% if row.enabled %}
+              <span class="ok">включён</span>
+            {% else %}
+              <span class="off">выключен</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if nav.can_manage_assets %}
+              <a class="button secondary" href="/asset_blockchains/{{ row.key }}/edit">Изменить</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

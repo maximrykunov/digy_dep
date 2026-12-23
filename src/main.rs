@@ -1,14 +1,21 @@
+mod auth;
+mod db;
+mod policy;
+mod web;
+
 use anyhow::{Context, Result};
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Берём DATABASE_URL из .env, если файл есть.
     dotenvy::dotenv().ok();
 
     let database_url = std::env::var("DATABASE_URL")
         .context("нет DATABASE_URL: скопируйте .env.example в .env")?;
+    let admin_addr = std::env::var("ADMIN_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+    let session_secret = std::env::var("SESSION_SECRET")
+        .unwrap_or_else(|_| "digy-dep-dev-session-secret".to_string());
 
     let pool = PgPoolOptions::new()
         .max_connections(5)
@@ -16,14 +23,22 @@ async fn main() -> Result<()> {
         .await
         .context("не удалось подключиться к PostgreSQL")?;
 
-    // sqlx сам накатывает SQL-файлы из папки migrations/.
     sqlx::migrate!("./migrations")
         .run(&pool)
         .await
         .context("не удалось накатить миграции")?;
 
     seed(&pool).await?;
-    print_catalog(&pool).await?;
+
+    let app = web::router(pool, session_secret);
+    let listener = tokio::net::TcpListener::bind(&admin_addr)
+        .await
+        .with_context(|| format!("не удалось занять адрес {admin_addr}"))?;
+
+    println!("Админка: http://{admin_addr}");
+    axum::serve(listener, app)
+        .await
+        .context("сервер админки остановился")?;
 
     Ok(())
 }
@@ -34,54 +49,20 @@ async fn seed(pool: &PgPool) -> Result<()> {
         .execute(pool)
         .await
         .context("не удалось записать seed-данные")?;
+
+    seed_admin_user(pool, "admin@digy.local", "admin", "admin", "admin").await?;
+    seed_admin_user(pool, "operator@digy.local", "operator", "operator", "operator").await?;
+    seed_admin_user(pool, "viewer@digy.local", "viewer", "viewer", "viewer").await?;
     Ok(())
 }
 
-async fn print_catalog(pool: &PgPool) -> Result<()> {
-    println!("Сети:");
-    let chains = sqlx::query(
-        "SELECT key, name, adapter, node_url, enabled
-         FROM blockchains
-         ORDER BY key",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    for row in chains {
-        let key: String = row.try_get("key")?;
-        let name: String = row.try_get("name")?;
-        let adapter: String = row.try_get("adapter")?;
-        let node_url: String = row.try_get("node_url")?;
-        let enabled: bool = row.try_get("enabled")?;
-        println!("  {key}: {name} [{adapter}] enabled={enabled} rpc={node_url}");
-    }
-
-    println!("Активы:");
-    let assets = sqlx::query(
-        "SELECT ab.key, ab.blockchain_key, a.symbol, ab.is_native, ab.token_contract_address, ab.decimals
-         FROM asset_blockchains ab
-         JOIN assets a ON a.key = ab.asset_key
-         ORDER BY ab.blockchain_key, ab.is_native DESC, a.symbol",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    for row in assets {
-        let key: String = row.try_get("key")?;
-        let chain: String = row.try_get("blockchain_key")?;
-        let symbol: String = row.try_get("symbol")?;
-        let is_native: bool = row.try_get("is_native")?;
-        let contract: Option<String> = row.try_get("token_contract_address")?;
-        let decimals: i32 = row.try_get("decimals")?;
-        let kind = if is_native { "native" } else { "token" };
-        let contract = contract.unwrap_or_else(|| "-".to_string());
-        println!("  {key}: {symbol} on {chain} ({kind}, decimals={decimals}, contract={contract})");
-    }
-
-    let blocks_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM blocks")
-        .fetch_one(pool)
-        .await?;
-    println!("Блоков в базе: {blocks_count}");
-
-    Ok(())
+async fn seed_admin_user(
+    pool: &PgPool,
+    email: &str,
+    username: &str,
+    role: &str,
+    password: &str,
+) -> Result<()> {
+    let password_hash = auth::hash_password(password)?;
+    db::upsert_seed_admin_user(pool, email, username, role, &password_hash).await
 }

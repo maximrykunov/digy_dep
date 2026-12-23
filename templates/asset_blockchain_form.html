@@ -1,0 +1,45 @@
+{% extends "form_page.html" %}
+
+{% block fields %}
+  <label for="key">Ключ</label>
+  {% if key_readonly %}
+    <input id="key" type="text" value="{{ row.key }}" readonly>
+  {% else %}
+    <input id="key" name="key" type="text" value="{{ row.key }}" required>
+  {% endif %}
+
+  <label for="asset_key">Актив</label>
+  <select id="asset_key" name="asset_key" required>
+    <option value="">выберите актив</option>
+    {% for asset in assets %}
+      <option value="{{ asset.key }}" {% if row.asset_key == asset.key %}selected{% endif %}>{{ asset.symbol }} · {{ asset.key }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="blockchain_key">Сеть</label>
+  <select id="blockchain_key" name="blockchain_key" required>
+    <option value="">выберите сеть</option>
+    {% for chain in chains %}
+      <option value="{{ chain.key }}" {% if row.blockchain_key == chain.key %}selected{% endif %}>{{ chain.name }} · {{ chain.key }}</option>
+    {% endfor %}
+  </select>
+
+  <label>
+    <input type="checkbox" name="is_native" value="1" {% if row.is_native %}checked{% endif %}>
+    Native
+  </label>
+
+  <label for="token_contract_address">Адрес контракта</label>
+  <input id="token_contract_address" name="token_contract_address" type="text" value="{{ row.token_contract_address }}">
+
+  <label for="token_standard">Стандарт</label>
+  <input id="token_standard" name="token_standard" type="text" value="{{ row.token_standard }}">
+
+  <label for="decimals">Decimals</label>
+  <input id="decimals" name="decimals" type="number" min="0" value="{{ row.decimals }}" required>
+
+  <label>
+    <input type="checkbox" name="enabled" value="1" {% if row.enabled %}checked{% endif %}>
+    Включён
+  </label>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "form_page.html" %}
+
+{% block fields %}
+  <label for="username">Username</label>
+  <input id="username" name="username" type="text" value="{{ user.username }}" required>
+
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" value="{{ user.email }}" required>
+
+  <label for="role">Роль</label>
+  <select id="role" name="role">
+    {% for role in roles %}
+      <option value="{{ role }}" {% if user.role == *role %}selected{% endif %}>{{ role }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="password">Пароль{% if password_required %}{% else %} (оставьте пустым, чтобы не менять){% endif %}</label>
+  <input id="password" name="password" type="password" {% if password_required %}required minlength="4"{% endif %}>
+
+  <label>
+    <input type="checkbox" name="enabled" value="1" {% if user.enabled %}checked{% endif %}>
+    Включён
+  </label>
+{% endblock %}

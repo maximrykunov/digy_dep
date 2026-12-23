@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+
+{% block title %}{{ form.title }} — digy_dep{% endblock %}
+
+{% block content %}
+  <p><a href="{{ form.back_href }}">← {{ form.back_label }}</a></p>
+  <h1>{{ form.title }}</h1>
+
+  {% if let Some(error) = form.error %}
+    <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <form method="post" action="{{ form.action }}">
+    {% block fields %}{% endblock %}
+    <p>
+      <button type="submit">Сохранить</button>
+    </p>
+  </form>
+{% endblock %}

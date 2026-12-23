@@ -1,0 +1,61 @@
+{% extends "layout.html" %}
+
+{% block title %}blockchains — digy_dep{% endblock %}
+
+{% block content %}
+  <div class="toolbar">
+    <h1>blockchains</h1>
+    {% if nav.can_manage_blockchains %}
+      <a class="button" href="/blockchains/new">Добавить</a>
+    {% endif %}
+  </div>
+  <p class="muted">Start/Stop пока только меняет флаг <code>enabled</code> в базе. Воркеры появятся на следующем этапе.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Сеть</th>
+        <th>Статус</th>
+        <th>RPC</th>
+        <th>Интервал</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for chain in chains %}
+        <tr>
+          <td>
+            <strong>{{ chain.name }}</strong><br>
+            <span class="muted">{{ chain.key }} · {{ chain.adapter }}</span>
+          </td>
+          <td>
+            {% if chain.enabled %}
+              <span class="ok">работает</span>
+            {% else %}
+              <span class="off">остановлена</span>
+            {% endif %}
+          </td>
+          <td>{{ chain.node_url }}</td>
+          <td>{{ chain.poll_interval_secs }} сек</td>
+          <td>
+            <div class="actions">
+              {% if nav.can_manage_blockchains %}
+                {% if chain.enabled %}
+                  <form class="inline" method="post" action="/blockchains/{{ chain.key }}/stop">
+                    <button type="submit" class="secondary">Stop</button>
+                  </form>
+                {% else %}
+                  <form class="inline" method="post" action="/blockchains/{{ chain.key }}/start">
+                    <button type="submit">Start</button>
+                  </form>
+                {% endif %}
+                <a class="button secondary" href="/blockchains/{{ chain.key }}/edit">Изменить</a>
+              {% endif %}
+              <a class="button secondary" href="/blockchains/{{ chain.key }}/blocks">Блоки</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}
