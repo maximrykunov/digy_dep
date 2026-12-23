@@ -12,6 +12,7 @@
 | Супервизор | Поднимать и гасить воркеры по `enabled` |
 | Админка и docs | Показать, что блоки появляются после Start |
 | Исправления ревью | Не глотать RPC-ошибки, писать шапки по готовности, не блокировать Stop |
+| Очистка тестовых сетей | Убирать `worker_*` из `blockchains` после тестов |
 
 ## Цикл сети
 
@@ -83,3 +84,20 @@
 
 - `cargo test --test worker_cycle --test worker_supervisor`
 - Частичный отказ RPC возвращает ошибку, быстрый сосед сохраняется раньше медленного, Stop одной сети не блокирует другую.
+
+## Очистка тестовых сетей
+
+### Decisions
+
+- Тесты пишут во временные сети `worker_store`, `worker_cycle`, `worker_supervisor` и `worker_hang`.
+- После теста эти строки и их блоки удаляются, чтобы `/blockchains` снова показывал только рабочие сети.
+- Ethereum и Tron тесты не удаляют: супервизор только возвращает им `enabled = true`.
+
+### Changes
+
+- `tests/worker_store.rs`, `tests/worker_cycle.rs`, `tests/worker_supervisor.rs`
+
+### How to verify
+
+- `cargo test --test worker_store --test worker_cycle --test worker_supervisor`
+- После прогона в `blockchains` остаются `ethereum` и `tron`.

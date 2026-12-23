@@ -1,10 +1,53 @@
+use std::ops::Deref;
+
 use chrono::{TimeZone, Utc};
 use digy_dep::chain::ChainBlock;
 use digy_dep::db;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 
-async fn pool() -> sqlx::PgPool {
+struct TestPool {
+    pool: sqlx::PgPool,
+    url: String,
+}
+
+impl Deref for TestPool {
+    type Target = sqlx::PgPool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.pool
+    }
+}
+
+impl Drop for TestPool {
+    fn drop(&mut self) {
+        let url = self.url.clone();
+        let _ = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime for worker_store cleanup");
+            runtime.block_on(async move {
+                let pool = PgPoolOptions::new()
+                    .max_connections(1)
+                    .connect(&url)
+                    .await
+                    .expect("connect for worker_store cleanup");
+                sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_store'")
+                    .execute(&pool)
+                    .await
+                    .expect("delete worker_store blocks");
+                sqlx::query("DELETE FROM blockchains WHERE key = 'worker_store'")
+                    .execute(&pool)
+                    .await
+                    .expect("delete worker_store chain");
+            });
+        })
+        .join();
+    }
+}
+
+async fn pool() -> TestPool {
     dotenvy::dotenv().ok();
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
     let pool = PgPoolOptions::new().connect(&url).await.unwrap();
@@ -23,7 +66,7 @@ async fn pool() -> sqlx::PgPool {
         .execute(&pool)
         .await
         .unwrap();
-    pool
+    TestPool { pool, url }
 }
 
 fn header(number: i64, hash: &str) -> ChainBlock {
@@ -48,4 +91,15 @@ async fn upsert_rewrites_pending_header_when_hash_changes() {
     let blocks = db::list_recent_blocks(&pool, "worker_store", 20).await.unwrap();
     assert_eq!(blocks[0].block_hash, "hash-b");
     assert_eq!(blocks[0].confirmation_status, "pending");
+
+    drop(pool);
+    let url = std::env::var("DATABASE_URL").unwrap();
+    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
+    assert!(
+        db::get_blockchain(&pool, "worker_store")
+            .await
+            .unwrap()
+            .is_none(),
+        "после теста сеть worker_store должна исчезнуть из blockchains"
+    );
 }

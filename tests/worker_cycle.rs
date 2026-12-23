@@ -14,6 +14,7 @@ static WORKER_TEST_LOCK: Mutex<()> = Mutex::const_new(());
 
 struct TestPool {
     pool: sqlx::PgPool,
+    url: String,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -22,6 +23,34 @@ impl Deref for TestPool {
 
     fn deref(&self) -> &Self::Target {
         &self.pool
+    }
+}
+
+impl Drop for TestPool {
+    fn drop(&mut self) {
+        let url = self.url.clone();
+        let _ = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime for worker_cycle cleanup");
+            runtime.block_on(async move {
+                let pool = PgPoolOptions::new()
+                    .max_connections(1)
+                    .connect(&url)
+                    .await
+                    .expect("connect for worker_cycle cleanup");
+                sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_cycle'")
+                    .execute(&pool)
+                    .await
+                    .expect("delete worker_cycle blocks");
+                sqlx::query("DELETE FROM blockchains WHERE key = 'worker_cycle'")
+                    .execute(&pool)
+                    .await
+                    .expect("delete worker_cycle chain");
+            });
+        })
+        .join();
     }
 }
 
@@ -57,8 +86,33 @@ async fn pool() -> TestPool {
         .unwrap();
     TestPool {
         pool,
+        url,
         _guard: guard,
     }
+}
+
+#[tokio::test]
+async fn test_chain_is_removed_when_pool_drops() {
+    let url;
+    {
+        let pool = pool().await;
+        url = std::env::var("DATABASE_URL").unwrap();
+        assert!(
+            db::get_blockchain(&pool, "worker_cycle")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
+    assert!(
+        db::get_blockchain(&pool, "worker_cycle")
+            .await
+            .unwrap()
+            .is_none(),
+        "после теста сеть worker_cycle должна исчезнуть из blockchains"
+    );
 }
 
 #[tokio::test]

@@ -39,7 +39,16 @@ fn restore_production_chains(url: &str) {
             db::set_blockchain_enabled(&pool, "tron", true)
                 .await
                 .expect("restore tron enabled");
-            let _ = db::set_blockchain_enabled(&pool, TEST_CHAIN, false).await;
+            for key in [TEST_CHAIN, "worker_hang", "worker_test"] {
+                let _ = sqlx::query("DELETE FROM blocks WHERE blockchain_key = $1")
+                    .bind(key)
+                    .execute(&pool)
+                    .await;
+                let _ = sqlx::query("DELETE FROM blockchains WHERE key = $1")
+                    .bind(key)
+                    .execute(&pool)
+                    .await;
+            }
         });
     })
     .join();
@@ -93,6 +102,15 @@ async fn reconcile_starts_and_stops_worker_test_chain() {
 
     db::set_blockchain_enabled(&pool, "ethereum", true).await.unwrap();
     db::set_blockchain_enabled(&pool, "tron", true).await.unwrap();
+
+    drop(_restore);
+    assert!(
+        db::get_blockchain(&pool, TEST_CHAIN)
+            .await
+            .unwrap()
+            .is_none(),
+        "после теста сеть worker_supervisor должна исчезнуть из blockchains"
+    );
 }
 
 #[tokio::test]
