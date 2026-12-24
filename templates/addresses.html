@@ -29,6 +29,8 @@
         {% endfor %}
       </select>
     </label>
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{{ dir }}">
     <button type="submit">Показать</button>
   </form>
 
@@ -40,13 +42,13 @@
     <table>
       <thead>
         <tr>
-          <th>ID</th>
-          <th>Сеть</th>
-          <th>Адрес</th>
-          <th>Тип</th>
-          <th>Статус</th>
-          <th>Обработка</th>
-          <th>Комментарий</th>
+          <th><a class="sort" href="{{ sort_id.href }}">ID{{ sort_id.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_chain.href }}">Сеть{{ sort_chain.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_address.href }}">Адрес{{ sort_address.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_type.href }}">Тип{{ sort_type.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_status.href }}">Статус{{ sort_status.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_processing.href }}">Обработка{{ sort_processing.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_comment.href }}">Комментарий{{ sort_comment.mark }}</a></th>
           <th></th>
         </tr>
       </thead>

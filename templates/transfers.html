@@ -1,0 +1,74 @@
+{% extends "layout.html" %}
+
+{% block title %}transfers — digy_dep{% endblock %}
+
+{% block content %}
+  <h1>Переводы</h1>
+
+  <form class="filters" method="get" action="/transfers">
+    <label>
+      Сеть
+      <select name="chain">
+        <option value="">все</option>
+        {% for item in chains %}
+          <option value="{{ item.key }}" {% if item.key == chain %}selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Статус
+      <select name="status">
+        <option value="">все</option>
+        {% for item in statuses %}
+          <option value="{{ item }}" {% if *item == status %}selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{{ dir }}">
+    <button type="submit">Показать</button>
+  </form>
+
+  <p>Найдено: {{ found_count }}</p>
+
+  {% if transfers.is_empty() %}
+    <p class="empty">Сохранённых переводов пока нет. Они появятся вместе с интересными транзакциями.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th><a class="sort" href="{{ sort_chain.href }}">Сеть{{ sort_chain.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_txid.href }}">Txid{{ sort_txid.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_from.href }}">Откуда{{ sort_from.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_to.href }}">Куда{{ sort_to.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_amount.href }}">Сумма{{ sort_amount.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_asset.href }}">Актив{{ sort_asset.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_status.href }}">Статус{{ sort_status.mark }}</a></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for transfer in transfers %}
+          <tr>
+            <td><a href="/transfers?chain={{ transfer.blockchain_key }}">{{ transfer.blockchain_key }}</a></td>
+            <td>{{ transfer.txid }}</td>
+            <td>{{ transfer.from_address }}</td>
+            <td>{{ transfer.to_address }}</td>
+            <td>{{ transfer.amount }}</td>
+            <td>{{ transfer.asset_blockchain_key }}</td>
+            <td>{{ transfer.confirmation_status }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="pager">
+      {% if let Some(href) = prev_href %}
+        <a class="button secondary" href="{{ href }}">Назад</a>
+      {% endif %}
+      <span class="muted">Страница {{ page }}</span>
+      {% if let Some(href) = next_href %}
+        <a class="button secondary" href="{{ href }}">Вперёд</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

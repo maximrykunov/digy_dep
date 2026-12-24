@@ -7,6 +7,8 @@ pub enum Action {
     ViewBlocks,
     ViewAddresses,
     ManageAddresses,
+    ViewTransactions,
+    ViewTransfers,
     ManageAdminUsers,
 }
 
@@ -27,8 +29,13 @@ impl CurrentUser {
                     | Action::ViewAssets
                     | Action::ViewBlocks
                     | Action::ViewAddresses
+                    | Action::ViewTransactions
+                    | Action::ViewTransfers
             ),
-            "viewer" => matches!(action, Action::ViewBlocks),
+            "viewer" => matches!(
+                action,
+                Action::ViewBlocks | Action::ViewTransactions | Action::ViewTransfers
+            ),
             _ => false,
         }
     }
@@ -52,6 +59,8 @@ pub struct Nav {
     pub show_assets: bool,
     pub show_blocks: bool,
     pub show_addresses: bool,
+    pub show_transactions: bool,
+    pub show_transfers: bool,
     pub show_admin_users: bool,
     pub can_manage_blockchains: bool,
     pub can_manage_assets: bool,
@@ -69,6 +78,8 @@ impl Nav {
             show_assets: user.allows(Action::ViewAssets),
             show_blocks: user.allows(Action::ViewBlocks),
             show_addresses: user.allows(Action::ViewAddresses),
+            show_transactions: user.allows(Action::ViewTransactions),
+            show_transfers: user.allows(Action::ViewTransfers),
             show_admin_users: user.allows(Action::ManageAdminUsers),
             can_manage_blockchains: user.allows(Action::ManageBlockchains),
             can_manage_assets: user.allows(Action::ManageAssets),

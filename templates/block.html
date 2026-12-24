@@ -16,4 +16,46 @@
       <tr><th>timestamp</th><td>{{ block.timestamp }}</td></tr>
     </tbody>
   </table>
+
+  <h2>Транзакции</h2>
+  {% if transactions.is_empty() %}
+    <p class="empty">В этом блоке нет сохранённых транзакций watched-адресов.</p>
+  {% else %}
+    {% for tx in transactions %}
+      <table>
+        <tbody>
+          <tr><th>Txid</th><td>{{ tx.txid }}</td></tr>
+          <tr><th>Время</th><td>{{ tx.issued_at }}</td></tr>
+          <tr><th>Статус</th><td>{{ tx.confirmation_status }}</td></tr>
+          <tr><th>Исполнение</th><td>{{ tx.execution_status }}</td></tr>
+        </tbody>
+      </table>
+      {% if tx.transfers.is_empty() %}
+        <p class="empty">У транзакции нет переводов.</p>
+      {% else %}
+        <table>
+          <thead>
+            <tr>
+              <th>Откуда</th>
+              <th>Куда</th>
+              <th>Сумма</th>
+              <th>Актив</th>
+              <th>Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for transfer in tx.transfers %}
+              <tr>
+                <td>{{ transfer.from_address }}</td>
+                <td>{{ transfer.to_address }}</td>
+                <td>{{ transfer.amount }}</td>
+                <td>{{ transfer.asset_blockchain_key }}</td>
+                <td>{{ transfer.confirmation_status }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endif %}
+    {% endfor %}
+  {% endif %}
 {% endblock %}

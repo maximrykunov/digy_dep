@@ -1,3 +1,4 @@
+mod address;
 mod eth;
 mod tron;
 
@@ -5,8 +6,9 @@ use anyhow::{Result, bail};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-pub use eth::EthClient;
-pub use tron::TronClient;
+pub use address::normalize_address;
+pub use eth::{EthClient, parse_eth_full_block};
+pub use tron::{TronClient, parse_tron_full_block};
 
 #[derive(Debug, Clone)]
 pub struct ChainBlock {
@@ -16,12 +18,41 @@ pub struct ChainBlock {
     pub metadata: Value,
 }
 
+#[derive(Debug, Clone)]
+pub struct ChainLog {
+    pub contract: String,
+    pub topics: Vec<String>,
+    pub data: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChainTx {
+    pub txid: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub value: String,
+    pub execution_status: Option<String>,
+    pub fee_raw: Option<String>,
+    pub logs: Vec<ChainLog>,
+    pub raw_data: Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChainBlockFull {
+    pub header: ChainBlock,
+    pub transactions: Vec<ChainTx>,
+}
+
 pub trait ChainClient {
     fn latest_block(&self) -> impl std::future::Future<Output = Result<ChainBlock>> + Send;
     fn block_by_number(
         &self,
         number: i64,
     ) -> impl std::future::Future<Output = Result<ChainBlock>> + Send;
+    fn full_block_by_number(
+        &self,
+        number: i64,
+    ) -> impl std::future::Future<Output = Result<ChainBlockFull>> + Send;
 }
 
 pub fn resolve_rpc_url(env_url: Option<&str>, db_node_url: &str) -> Result<String> {

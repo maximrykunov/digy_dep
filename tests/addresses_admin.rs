@@ -107,7 +107,7 @@ async fn first_page_returns_at_most_fifty_and_total_count() {
     insert_address(&pool, "0xccc", "service", "archived").await;
 
     let total = db::count_addresses(&pool, None, None).await.unwrap();
-    let page = db::list_addresses_page(&pool, None, None, 50, 0)
+    let page = db::list_addresses_page(&pool, None, None, None, None, 50, 0)
         .await
         .unwrap();
 
@@ -126,20 +126,22 @@ async fn chain_and_type_filters_narrow_list_and_count() {
     let chain_total = db::count_addresses(&pool, Some(TEST_CHAIN), None)
         .await
         .unwrap();
-    let chain_page = db::list_addresses_page(&pool, Some(TEST_CHAIN), None, 50, 0)
+    let chain_page = db::list_addresses_page(&pool, Some(TEST_CHAIN), None, None, None, 50, 0)
         .await
         .unwrap();
     assert_eq!(chain_total, 3);
     assert_eq!(chain_page.len(), 3);
-    assert!(chain_page
-        .iter()
-        .all(|row| row.blockchain_key == TEST_CHAIN));
+    assert!(
+        chain_page
+            .iter()
+            .all(|row| row.blockchain_key == TEST_CHAIN)
+    );
 
     let deposit_total = db::count_addresses(&pool, Some(TEST_CHAIN), Some("deposit"))
         .await
         .unwrap();
     let deposit_page =
-        db::list_addresses_page(&pool, Some(TEST_CHAIN), Some("deposit"), 50, 0)
+        db::list_addresses_page(&pool, Some(TEST_CHAIN), Some("deposit"), None, None, 50, 0)
             .await
             .unwrap();
     assert_eq!(deposit_total, 2);
@@ -150,6 +152,50 @@ async fn chain_and_type_filters_narrow_list_and_count() {
         .await
         .unwrap();
     assert_eq!(unknown_total, 0);
+}
+
+#[tokio::test]
+async fn addresses_can_be_sorted_by_address() {
+    let pool = pool().await;
+    insert_address(&pool, "0xccc", "deposit", "active").await;
+    insert_address(&pool, "0xaaa", "withdraw", "free").await;
+    insert_address(&pool, "0xbbb", "service", "archived").await;
+
+    let asc = db::list_addresses_page(
+        &pool,
+        Some(TEST_CHAIN),
+        None,
+        Some("address"),
+        Some("asc"),
+        50,
+        0,
+    )
+    .await
+    .unwrap();
+    let desc = db::list_addresses_page(
+        &pool,
+        Some(TEST_CHAIN),
+        None,
+        Some("address"),
+        Some("desc"),
+        50,
+        0,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        asc.iter()
+            .map(|row| row.address.as_str())
+            .collect::<Vec<_>>(),
+        vec!["0xaaa", "0xbbb", "0xccc"]
+    );
+    assert_eq!(
+        desc.iter()
+            .map(|row| row.address.as_str())
+            .collect::<Vec<_>>(),
+        vec!["0xccc", "0xbbb", "0xaaa"]
+    );
 }
 
 #[tokio::test]

@@ -80,3 +80,38 @@ async fn tron_client_reads_block_by_number() {
     );
     assert_header_without_transactions(&block);
 }
+
+#[tokio::test]
+async fn eth_client_reads_full_block_by_number() {
+    let client = EthClient::new(rpc_url("ETH_RPC_URL"));
+    let header = client.block_by_number(1).await.unwrap();
+    let full = client.full_block_by_number(1).await.unwrap();
+
+    assert_eq!(full.header.number, 1);
+    assert_eq!(full.header.hash, header.hash);
+}
+
+#[tokio::test]
+async fn tron_client_reads_full_block_by_number() {
+    let client = TronClient::new(rpc_url("TRON_RPC_URL"));
+    let header = client.block_by_number(1).await.unwrap();
+    let full = client.full_block_by_number(1).await.unwrap();
+
+    assert_eq!(full.header.number, 1);
+    assert_eq!(full.header.hash, header.hash);
+}
+
+#[tokio::test]
+async fn tron_client_reads_full_tip_in_batch() {
+    let client = TronClient::new(rpc_url("TRON_RPC_URL"));
+    let header = client.latest_block().await.unwrap();
+    let started = std::time::Instant::now();
+    let full = client.full_block_by_number(header.number).await.unwrap();
+
+    assert_eq!(full.header.number, header.number);
+    assert_eq!(full.header.hash, header.hash);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(15),
+        "полный tip Tron должен читаться пакетно, а не по одной транзакции"
+    );
+}

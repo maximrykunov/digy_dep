@@ -22,6 +22,8 @@ pub struct Block {
     pub block_hash: String,
     pub issued_at: DateTime<Utc>,
     pub confirmation_status: String,
+    pub transaction_count: i64,
+    pub transfer_count: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -189,11 +191,16 @@ pub async fn update_blockchain(
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn list_recent_blocks(pool: &PgPool, blockchain_key: &str, limit: i64) -> Result<Vec<Block>> {
+pub async fn list_recent_blocks(
+    pool: &PgPool,
+    blockchain_key: &str,
+    limit: i64,
+) -> Result<Vec<Block>> {
     sqlx::query_as::<_, Block>(
         "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status
          FROM blocks
          WHERE blockchain_key = $1
+           AND confirmation_status <> 'orphaned'
          ORDER BY number DESC
          LIMIT $2",
     )
@@ -374,6 +381,7 @@ pub async fn list_all_recent_blocks(pool: &PgPool, limit: i64) -> Result<Vec<Blo
     sqlx::query_as::<_, Block>(
         "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status
          FROM blocks
+         WHERE confirmation_status <> 'orphaned'
          ORDER BY issued_at DESC, number DESC
          LIMIT $1",
     )
@@ -383,16 +391,15 @@ pub async fn list_all_recent_blocks(pool: &PgPool, limit: i64) -> Result<Vec<Blo
     .context("не удалось прочитать блоки")
 }
 
-pub async fn count_blocks(
-    pool: &PgPool,
-    chain: Option<&str>,
-    status: Option<&str>,
-) -> Result<i64> {
+pub async fn count_blocks(pool: &PgPool, chain: Option<&str>, status: Option<&str>) -> Result<i64> {
     sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*)
          FROM blocks
          WHERE ($1::text IS NULL OR blockchain_key = $1)
-           AND ($2::text IS NULL OR confirmation_status = $2)",
+           AND (
+                ($2::text IS NULL AND confirmation_status <> 'orphaned')
+                OR confirmation_status = $2
+           )",
     )
     .bind(chain)
     .bind(status)
@@ -405,17 +412,29 @@ pub async fn list_blocks_page(
     pool: &PgPool,
     chain: Option<&str>,
     status: Option<&str>,
+    sort: Option<&str>,
+    dir: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<Block>> {
-    sqlx::query_as::<_, Block>(
-        "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status
+    let order = blocks_order(sort, dir);
+    sqlx::query_as::<_, Block>(&format!(
+        "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status,
+                (SELECT COUNT(*) FROM transactions tx WHERE tx.block_id = blocks.id)
+                    AS transaction_count,
+                (SELECT COUNT(*) FROM transfers t
+                   JOIN transactions tx ON tx.id = t.transaction_id
+                  WHERE tx.block_id = blocks.id)
+                    AS transfer_count
          FROM blocks
          WHERE ($1::text IS NULL OR blockchain_key = $1)
-           AND ($2::text IS NULL OR confirmation_status = $2)
-         ORDER BY issued_at DESC, number DESC
-         LIMIT $3 OFFSET $4",
-    )
+           AND (
+                ($2::text IS NULL AND confirmation_status <> 'orphaned')
+                OR confirmation_status = $2
+           )
+         ORDER BY {order}
+         LIMIT $3 OFFSET $4"
+    ))
     .bind(chain)
     .bind(status)
     .bind(limit)
@@ -423,6 +442,186 @@ pub async fn list_blocks_page(
     .fetch_all(pool)
     .await
     .context("не удалось прочитать страницу блоков")
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct TransactionRow {
+    pub id: i64,
+    pub blockchain_key: String,
+    pub txid: String,
+    pub block_number: Option<i64>,
+    pub issued_at: DateTime<Utc>,
+    pub confirmation_status: String,
+    pub execution_status: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct TransferRow {
+    pub id: i64,
+    pub blockchain_key: String,
+    pub txid: String,
+    pub from_address: String,
+    pub to_address: String,
+    pub amount: String,
+    pub asset_blockchain_key: String,
+    pub confirmation_status: String,
+}
+
+pub async fn count_transactions(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+) -> Result<i64> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM transactions
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND (
+                ($2::text IS NULL AND confirmation_status <> 'orphaned')
+                OR confirmation_status = $2
+           )",
+    )
+    .bind(chain)
+    .bind(status)
+    .fetch_one(pool)
+    .await
+    .context("не удалось посчитать транзакции")
+}
+
+pub async fn list_transactions_page(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+    sort: Option<&str>,
+    dir: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<TransactionRow>> {
+    let order = transactions_order(sort, dir);
+    sqlx::query_as::<_, TransactionRow>(&format!(
+        "SELECT id, blockchain_key, txid, block_number, issued_at,
+                confirmation_status, execution_status
+         FROM transactions
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND (
+                ($2::text IS NULL AND confirmation_status <> 'orphaned')
+                OR confirmation_status = $2
+           )
+         ORDER BY {order}
+         LIMIT $3 OFFSET $4"
+    ))
+    .bind(chain)
+    .bind(status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать страницу транзакций")
+}
+
+pub async fn count_transfers(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+) -> Result<i64> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         WHERE ($1::text IS NULL OR tx.blockchain_key = $1)
+           AND (
+                ($2::text IS NULL AND t.confirmation_status <> 'orphaned')
+                OR t.confirmation_status = $2
+           )",
+    )
+    .bind(chain)
+    .bind(status)
+    .fetch_one(pool)
+    .await
+    .context("не удалось посчитать переводы")
+}
+
+pub async fn list_transfers_page(
+    pool: &PgPool,
+    chain: Option<&str>,
+    status: Option<&str>,
+    sort: Option<&str>,
+    dir: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<TransferRow>> {
+    let order = transfers_order(sort, dir);
+    sqlx::query_as::<_, TransferRow>(&format!(
+        "SELECT t.id, tx.blockchain_key, tx.txid,
+                fa.address AS from_address, ta.address AS to_address,
+                t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
+         FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         JOIN addresses fa ON fa.id = t.from_address_id
+         JOIN addresses ta ON ta.id = t.to_address_id
+         WHERE ($1::text IS NULL OR tx.blockchain_key = $1)
+           AND (
+                ($2::text IS NULL AND t.confirmation_status <> 'orphaned')
+                OR t.confirmation_status = $2
+           )
+         ORDER BY {order}
+         LIMIT $3 OFFSET $4"
+    ))
+    .bind(chain)
+    .bind(status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать страницу переводов")
+}
+
+pub async fn list_block_transactions(
+    pool: &PgPool,
+    blockchain_key: &str,
+    number: i64,
+) -> Result<Vec<TransactionRow>> {
+    sqlx::query_as::<_, TransactionRow>(
+        "SELECT tx.id, tx.blockchain_key, tx.txid, tx.block_number, tx.issued_at,
+                tx.confirmation_status, tx.execution_status
+         FROM transactions tx
+         JOIN blocks b ON b.id = tx.block_id
+         WHERE b.blockchain_key = $1
+           AND b.number = $2
+           AND b.confirmation_status <> 'orphaned'
+         ORDER BY tx.id",
+    )
+    .bind(blockchain_key)
+    .bind(number)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать транзакции блока")
+}
+
+pub async fn list_block_transfers(
+    pool: &PgPool,
+    blockchain_key: &str,
+    number: i64,
+) -> Result<Vec<TransferRow>> {
+    sqlx::query_as::<_, TransferRow>(
+        "SELECT t.id, tx.blockchain_key, tx.txid,
+                fa.address AS from_address, ta.address AS to_address,
+                t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
+         FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         JOIN blocks b ON b.id = tx.block_id
+         JOIN addresses fa ON fa.id = t.from_address_id
+         JOIN addresses ta ON ta.id = t.to_address_id
+         WHERE b.blockchain_key = $1
+           AND b.number = $2
+           AND b.confirmation_status <> 'orphaned'
+         ORDER BY t.id",
+    )
+    .bind(blockchain_key)
+    .bind(number)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать переводы блока")
 }
 
 pub async fn get_block(
@@ -433,7 +632,9 @@ pub async fn get_block(
     sqlx::query_as::<_, BlockDetail>(
         "SELECT blockchain_key, number, block_hash, issued_at, confirmation_status, metadata
          FROM blocks
-         WHERE blockchain_key = $1 AND number = $2",
+         WHERE blockchain_key = $1
+           AND number = $2
+           AND confirmation_status <> 'orphaned'",
     )
     .bind(blockchain_key)
     .bind(number)
@@ -467,15 +668,18 @@ pub async fn list_addresses_page(
     pool: &PgPool,
     blockchain_key: Option<&str>,
     address_type: Option<&str>,
+    sort: Option<&str>,
+    dir: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<Address>> {
+    let order = addresses_order(sort, dir);
     sqlx::query_as::<_, Address>(&format!(
         "SELECT {ADDRESS_COLUMNS}
          FROM addresses
          WHERE ($1::text IS NULL OR blockchain_key = $1)
            AND ($2::text IS NULL OR address_type = $2)
-         ORDER BY id DESC
+         ORDER BY {order}
          LIMIT $3 OFFSET $4"
     ))
     .bind(blockchain_key)
@@ -723,7 +927,9 @@ pub async fn list_block_numbers_from(
 ) -> Result<BTreeSet<i64>> {
     let numbers = sqlx::query_scalar::<_, i64>(
         "SELECT number FROM blocks
-         WHERE blockchain_key = $1 AND number >= $2
+         WHERE blockchain_key = $1
+           AND number >= $2
+           AND confirmation_status <> 'orphaned'
          ORDER BY number",
     )
     .bind(blockchain_key)
@@ -756,32 +962,107 @@ pub async fn list_pending_blocks_in_window(
     .context("не удалось прочитать pending-блоки")
 }
 
+pub async fn current_block_id(
+    pool: &PgPool,
+    blockchain_key: &str,
+    number: i64,
+) -> Result<Option<(i64, String, String)>> {
+    sqlx::query_as::<_, (i64, String, String)>(
+        "SELECT id, block_hash, confirmation_status
+         FROM blocks
+         WHERE blockchain_key = $1
+           AND number = $2
+           AND confirmation_status <> 'orphaned'",
+    )
+    .bind(blockchain_key)
+    .bind(number)
+    .fetch_optional(pool)
+    .await
+    .context("не удалось прочитать текущий блок")
+}
+
 pub async fn upsert_pending_block(
     pool: &PgPool,
     blockchain_key: &str,
     block: &ChainBlock,
-) -> Result<()> {
-    sqlx::query(
+) -> Result<i64> {
+    let mut tx = pool
+        .begin()
+        .await
+        .context("не удалось начать запись блока")?;
+
+    let current = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, block_hash
+         FROM blocks
+         WHERE blockchain_key = $1
+           AND number = $2
+           AND confirmation_status <> 'orphaned'
+         FOR UPDATE",
+    )
+    .bind(blockchain_key)
+    .bind(block.number)
+    .fetch_optional(&mut *tx)
+    .await
+    .context("не удалось прочитать текущий блок")?;
+
+    if let Some((id, hash)) = current {
+        if hash == block.hash {
+            tx.commit()
+                .await
+                .context("не удалось завершить запись блока")?;
+            return Ok(id);
+        }
+
+        sqlx::query(
+            "UPDATE transfers
+             SET confirmation_status = 'orphaned', updated_at = now()
+             WHERE transaction_id IN (SELECT id FROM transactions WHERE block_id = $1)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .context("не удалось пометить переводы orphaned")?;
+
+        sqlx::query(
+            "UPDATE transactions
+             SET confirmation_status = 'orphaned', updated_at = now()
+             WHERE block_id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .context("не удалось пометить транзакции orphaned")?;
+
+        sqlx::query(
+            "UPDATE blocks
+             SET confirmation_status = 'orphaned', updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .context("не удалось пометить блок orphaned")?;
+    }
+
+    let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO blocks (
              blockchain_key, block_hash, number, issued_at, confirmation_status, metadata
          ) VALUES ($1, $2, $3, $4, 'pending', $5)
-         ON CONFLICT (blockchain_key, number) DO UPDATE
-         SET block_hash = EXCLUDED.block_hash,
-             issued_at = EXCLUDED.issued_at,
-             metadata = EXCLUDED.metadata,
-             confirmation_status = 'pending',
-             updated_at = now()
-         WHERE blocks.block_hash IS DISTINCT FROM EXCLUDED.block_hash",
+         RETURNING id",
     )
     .bind(blockchain_key)
     .bind(&block.hash)
     .bind(block.number)
     .bind(block.issued_at)
     .bind(&block.metadata)
-    .execute(pool)
+    .fetch_one(&mut *tx)
     .await
     .context("не удалось сохранить блок")?;
-    Ok(())
+
+    tx.commit()
+        .await
+        .context("не удалось завершить запись блока")?;
+    Ok(id)
 }
 
 pub async fn confirm_blocks_up_to(
@@ -801,6 +1082,39 @@ pub async fn confirm_blocks_up_to(
     .execute(pool)
     .await
     .context("не удалось подтвердить блоки")?;
+
+    sqlx::query(
+        "UPDATE transactions
+         SET confirmation_status = 'confirmed', updated_at = now()
+         WHERE blockchain_key = $1
+           AND confirmation_status = 'pending'
+           AND block_id IN (
+                SELECT id FROM blocks
+                WHERE blockchain_key = $1
+                  AND confirmation_status = 'confirmed'
+                  AND number <= $2
+           )",
+    )
+    .bind(blockchain_key)
+    .bind(max_number)
+    .execute(pool)
+    .await
+    .context("не удалось подтвердить транзакции")?;
+
+    sqlx::query(
+        "UPDATE transfers
+         SET confirmation_status = 'confirmed', updated_at = now()
+         WHERE confirmation_status = 'pending'
+           AND transaction_id IN (
+                SELECT id FROM transactions
+                WHERE blockchain_key = $1
+                  AND confirmation_status = 'confirmed'
+           )",
+    )
+    .bind(blockchain_key)
+    .execute(pool)
+    .await
+    .context("не удалось подтвердить переводы")?;
     Ok(())
 }
 
@@ -814,6 +1128,220 @@ pub async fn max_confirmed_height(pool: &PgPool, blockchain_key: &str) -> Result
     .await
     .context("не удалось прочитать confirmed_height")?;
     Ok(height.unwrap_or(0))
+}
+
+pub async fn list_watched_addresses(
+    pool: &PgPool,
+    blockchain_key: &str,
+    adapter: &str,
+) -> Result<std::collections::HashSet<String>> {
+    let rows = sqlx::query_scalar::<_, String>(
+        "SELECT address FROM addresses
+         WHERE blockchain_key = $1 AND blockchain_processing_enabled = TRUE",
+    )
+    .bind(blockchain_key)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать watched-адреса")?;
+
+    Ok(rows
+        .into_iter()
+        .map(|address| crate::chain::normalize_address(adapter, &address))
+        .collect())
+}
+
+pub async fn list_enabled_scan_assets(
+    pool: &PgPool,
+    blockchain_key: &str,
+    adapter: &str,
+) -> Result<Vec<crate::processing::scan::ScanAsset>> {
+    sqlx::query_as::<_, ScanAssetRow>(
+        "SELECT key, is_native, token_contract_address, decimals, enabled
+         FROM asset_blockchains
+         WHERE blockchain_key = $1 AND enabled = TRUE",
+    )
+    .bind(blockchain_key)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать активы сети для сканера")
+    .map(|rows| {
+        rows.into_iter()
+            .map(|row| crate::processing::scan::ScanAsset {
+                key: row.key,
+                is_native: row.is_native,
+                token_contract_address: row
+                    .token_contract_address
+                    .map(|address| crate::chain::normalize_address(adapter, &address)),
+                decimals: row.decimals,
+                enabled: row.enabled,
+            })
+            .collect()
+    })
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct ScanAssetRow {
+    key: String,
+    is_native: bool,
+    token_contract_address: Option<String>,
+    decimals: i32,
+    enabled: bool,
+}
+
+pub async fn native_asset_key(pool: &PgPool, blockchain_key: &str) -> Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT key FROM asset_blockchains
+         WHERE blockchain_key = $1 AND is_native = TRUE
+         LIMIT 1",
+    )
+    .bind(blockchain_key)
+    .fetch_optional(pool)
+    .await
+    .context("не удалось прочитать нативный актив сети")
+}
+
+pub async fn find_or_create_external_address(
+    pool: &PgPool,
+    blockchain_key: &str,
+    adapter: &str,
+    address: &str,
+) -> Result<i64> {
+    let normalized = crate::chain::normalize_address(adapter, address);
+    let existing = if adapter == "ethereum" {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM addresses
+             WHERE blockchain_key = $1 AND lower(address) = lower($2)",
+        )
+        .bind(blockchain_key)
+        .bind(&normalized)
+        .fetch_optional(pool)
+        .await
+    } else {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM addresses
+             WHERE blockchain_key = $1 AND address = $2",
+        )
+        .bind(blockchain_key)
+        .bind(&normalized)
+        .fetch_optional(pool)
+        .await
+    }
+    .context("не удалось найти адрес")?;
+
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+
+    sqlx::query_scalar(
+        "INSERT INTO addresses (
+             blockchain_key, address, address_type, status,
+             blockchain_processing_enabled, metadata
+         ) VALUES ($1, $2, 'external', 'active', FALSE, '{}'::jsonb)
+         RETURNING id",
+    )
+    .bind(blockchain_key)
+    .bind(&normalized)
+    .fetch_one(pool)
+    .await
+    .context("не удалось создать external-адрес")
+}
+
+pub async fn set_block_has_relevant_transactions(
+    pool: &PgPool,
+    block_id: i64,
+    has_relevant: bool,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE blocks
+         SET has_relevant_transactions = $2, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(block_id)
+    .bind(has_relevant)
+    .execute(pool)
+    .await
+    .context("не удалось обновить has_relevant_transactions")?;
+    Ok(())
+}
+
+pub async fn insert_transaction(
+    pool: &PgPool,
+    blockchain_key: &str,
+    block_id: i64,
+    txid: &str,
+    issued_at: DateTime<Utc>,
+    block_number: i64,
+    execution_status: Option<&str>,
+    fee_amount: Option<&str>,
+    fee_asset_blockchain_key: Option<&str>,
+    raw_data: &serde_json::Value,
+) -> Result<i64> {
+    sqlx::query_scalar(
+        "INSERT INTO transactions (
+             blockchain_key, block_id, txid, issued_at, metadata, raw_data,
+             execution_status, fee_amount, fee_asset_blockchain_key, block_number
+         ) VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6, $7::numeric, $8, $9)
+         ON CONFLICT (block_id, txid) DO UPDATE
+         SET updated_at = transactions.updated_at
+         RETURNING id",
+    )
+    .bind(blockchain_key)
+    .bind(block_id)
+    .bind(txid)
+    .bind(issued_at)
+    .bind(raw_data)
+    .bind(execution_status)
+    .bind(fee_amount)
+    .bind(fee_asset_blockchain_key)
+    .bind(block_number)
+    .fetch_one(pool)
+    .await
+    .context("не удалось сохранить транзакцию")
+}
+
+pub async fn insert_address_transaction(
+    pool: &PgPool,
+    address_id: i64,
+    transaction_id: i64,
+    role: i32,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO address_transactions (address_id, transaction_id, role)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (address_id, transaction_id, role) DO NOTHING",
+    )
+    .bind(address_id)
+    .bind(transaction_id)
+    .bind(role)
+    .execute(pool)
+    .await
+    .context("не удалось сохранить роль адреса")?;
+    Ok(())
+}
+
+pub async fn insert_transfer(
+    pool: &PgPool,
+    transaction_id: i64,
+    from_address_id: i64,
+    to_address_id: i64,
+    amount: &str,
+    asset_blockchain_key: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO transfers (
+             transaction_id, from_address_id, to_address_id, amount, asset_blockchain_key, metadata
+         ) VALUES ($1, $2, $3, $4::numeric, $5, '{}'::jsonb)
+         ON CONFLICT (transaction_id, from_address_id, to_address_id, asset_blockchain_key) DO NOTHING",
+    )
+    .bind(transaction_id)
+    .bind(from_address_id)
+    .bind(to_address_id)
+    .bind(amount)
+    .bind(asset_blockchain_key)
+    .execute(pool)
+    .await
+    .context("не удалось сохранить перевод")?;
+    Ok(())
 }
 
 pub async fn update_chain_heights(
@@ -839,4 +1367,65 @@ pub async fn update_chain_heights(
     .await
     .context("не удалось обновить высоты сети")?;
     Ok(())
+}
+
+fn sort_dir(dir: Option<&str>, default: &'static str) -> &'static str {
+    match dir {
+        Some("asc") => "ASC",
+        Some("desc") => "DESC",
+        _ => default,
+    }
+}
+
+fn blocks_order(sort: Option<&str>, dir: Option<&str>) -> String {
+    let dir = sort_dir(dir, "DESC");
+    match sort {
+        Some("chain") => format!("blockchain_key {dir}, number DESC"),
+        Some("number") => format!("number {dir}, blockchain_key ASC"),
+        Some("hash") => format!("block_hash {dir}, number DESC"),
+        Some("time") => format!("issued_at {dir}, number DESC"),
+        Some("status") => format!("confirmation_status {dir}, number DESC"),
+        _ => "issued_at DESC, number DESC".to_string(),
+    }
+}
+
+fn transactions_order(sort: Option<&str>, dir: Option<&str>) -> String {
+    let dir = sort_dir(dir, "DESC");
+    match sort {
+        Some("chain") => format!("blockchain_key {dir}, id DESC"),
+        Some("txid") => format!("txid {dir}, id DESC"),
+        Some("block") => format!("block_number {dir} NULLS LAST, id DESC"),
+        Some("time") => format!("issued_at {dir}, id DESC"),
+        Some("status") => format!("confirmation_status {dir}, id DESC"),
+        Some("execution") => format!("execution_status {dir} NULLS LAST, id DESC"),
+        _ => "issued_at DESC, id DESC".to_string(),
+    }
+}
+
+fn transfers_order(sort: Option<&str>, dir: Option<&str>) -> String {
+    let dir = sort_dir(dir, "DESC");
+    match sort {
+        Some("chain") => format!("tx.blockchain_key {dir}, t.id DESC"),
+        Some("txid") => format!("tx.txid {dir}, t.id DESC"),
+        Some("from") => format!("fa.address {dir}, t.id DESC"),
+        Some("to") => format!("ta.address {dir}, t.id DESC"),
+        Some("amount") => format!("t.amount {dir}, t.id DESC"),
+        Some("asset") => format!("t.asset_blockchain_key {dir}, t.id DESC"),
+        Some("status") => format!("t.confirmation_status {dir}, t.id DESC"),
+        _ => "t.id DESC".to_string(),
+    }
+}
+
+fn addresses_order(sort: Option<&str>, dir: Option<&str>) -> String {
+    let dir = sort_dir(dir, "DESC");
+    match sort {
+        Some("id") => format!("id {dir}"),
+        Some("chain") => format!("blockchain_key {dir}, id DESC"),
+        Some("address") => format!("address {dir}, id DESC"),
+        Some("type") => format!("address_type {dir}, id DESC"),
+        Some("status") => format!("status {dir}, id DESC"),
+        Some("processing") => format!("blockchain_processing_enabled {dir}, id DESC"),
+        Some("comment") => format!("comment {dir} NULLS LAST, id DESC"),
+        _ => "id DESC".to_string(),
+    }
 }

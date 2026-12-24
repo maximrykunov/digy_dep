@@ -4,11 +4,12 @@ use anyhow::{Context, Result, bail};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
 
-use crate::chain::ChainClient;
+use crate::chain::{ChainBlockFull, ChainClient};
 use crate::db::{self, Blockchain};
+use crate::processing;
 
-use super::logic::{contiguous_height, next_missing_heights, pending_window};
 use super::BATCH_SIZE;
+use super::logic::{contiguous_height, next_missing_heights, pending_window};
 
 pub struct CycleOutcome {
     pub processed_height: i64,
@@ -34,7 +35,8 @@ where
     if processed_height == 0 {
         let stored = db::list_block_numbers_from(pool, &chain.key, 0).await?;
         if stored.is_empty() {
-            db::upsert_pending_block(pool, &chain.key, &tip).await?;
+            let full = client.full_block_by_number(tip.number).await?;
+            save_full_block(pool, &chain, &full).await?;
             confirm_and_store(pool, &chain, node_height, node_height).await?;
             return Ok(CycleOutcome {
                 processed_height: node_height,
@@ -50,12 +52,11 @@ where
 
     let (from, to) = pending_window(node_height, chain.min_confirmations);
     let pending = db::list_pending_blocks_in_window(pool, &chain.key, from, to).await?;
-    let pending_numbers: Vec<i64> = pending.into_iter().map(|block| block.number).collect();
-    let pending_failed = fetch_and_store(pool, &chain.key, client.clone(), pending_numbers).await?;
+    let pending_failed = refresh_pending(pool, &chain, client.clone(), pending).await?;
 
     let existing = db::list_block_numbers_from(pool, &chain.key, processed_height + 1).await?;
     let missing = next_missing_heights(processed_height, node_height, &existing, BATCH_SIZE);
-    let batch_failed = fetch_and_store(pool, &chain.key, client.clone(), missing).await?;
+    let batch_failed = fetch_and_store(pool, &chain, client.clone(), missing).await?;
 
     let stored = db::list_block_numbers_from(pool, &chain.key, processed_height + 1).await?;
     processed_height = contiguous_height(processed_height, &stored);
@@ -72,9 +73,44 @@ where
     })
 }
 
+async fn refresh_pending<C>(
+    pool: &PgPool,
+    chain: &Blockchain,
+    client: Arc<C>,
+    pending: Vec<db::Block>,
+) -> Result<bool>
+where
+    C: ChainClient + Send + Sync + 'static,
+{
+    let mut failed = false;
+    for block in pending {
+        match client.block_by_number(block.number).await {
+            Ok(header) if header.hash == block.block_hash => {}
+            Ok(_) => match client.full_block_by_number(block.number).await {
+                Ok(full) => save_full_block(pool, chain, &full).await?,
+                Err(error) => {
+                    failed = true;
+                    eprintln!(
+                        "{}: не удалось прочитать блок {}: {error:#}",
+                        chain.key, block.number
+                    );
+                }
+            },
+            Err(error) => {
+                failed = true;
+                eprintln!(
+                    "{}: не удалось прочитать блок {}: {error:#}",
+                    chain.key, block.number
+                );
+            }
+        }
+    }
+    Ok(failed)
+}
+
 async fn fetch_and_store<C>(
     pool: &PgPool,
-    blockchain_key: &str,
+    chain: &Blockchain,
     client: Arc<C>,
     numbers: Vec<i64>,
 ) -> Result<bool>
@@ -84,26 +120,44 @@ where
     let mut joins = JoinSet::new();
     for number in numbers {
         let client = client.clone();
-        joins.spawn(async move { (number, client.block_by_number(number).await) });
+        joins.spawn(async move { (number, client.full_block_by_number(number).await) });
     }
 
     let mut failed = false;
     while let Some(joined) = joins.join_next().await {
         match joined {
-            Ok((_, Ok(header))) => {
-                db::upsert_pending_block(pool, blockchain_key, &header).await?;
+            Ok((_, Ok(full))) => {
+                save_full_block(pool, chain, &full).await?;
             }
             Ok((number, Err(error))) => {
                 failed = true;
-                eprintln!("{blockchain_key}: не удалось прочитать блок {number}: {error:#}");
+                eprintln!(
+                    "{}: не удалось прочитать блок {number}: {error:#}",
+                    chain.key
+                );
             }
             Err(error) => {
                 failed = true;
-                eprintln!("{blockchain_key}: задача чтения блока оборвалась: {error}");
+                eprintln!("{}: задача чтения блока оборвалась: {error}", chain.key);
             }
         }
     }
     Ok(failed)
+}
+
+async fn save_full_block(pool: &PgPool, chain: &Blockchain, full: &ChainBlockFull) -> Result<()> {
+    if let Some((block_id, hash, _)) =
+        db::current_block_id(pool, &chain.key, full.header.number).await?
+    {
+        if hash == full.header.hash {
+            processing::process_block(pool, chain, block_id, full).await?;
+            return Ok(());
+        }
+    }
+
+    let block_id = db::upsert_pending_block(pool, &chain.key, &full.header).await?;
+    processing::process_block(pool, chain, block_id, full).await?;
+    Ok(())
 }
 
 async fn confirm_and_store(

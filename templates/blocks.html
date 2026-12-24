@@ -24,6 +24,8 @@
         {% endfor %}
       </select>
     </label>
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{{ dir }}">
     <button type="submit">Показать</button>
   </form>
 
@@ -35,11 +37,12 @@
     <table>
       <thead>
         <tr>
-          <th>Сеть</th>
-          <th>Номер</th>
-          <th>Хеш</th>
-          <th>Время</th>
-          <th>Статус</th>
+          <th><a class="sort" href="{{ sort_chain.href }}">Сеть{{ sort_chain.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_number.href }}">Номер{{ sort_number.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_hash.href }}">Хеш{{ sort_hash.mark }}</a></th>
+          <th><a class="sort" href="{{ sort_time.href }}">Время{{ sort_time.mark }}</a></th>
+          <th>Транзакции | Трансферы</th>
+          <th><a class="sort" href="{{ sort_status.href }}">Статус{{ sort_status.mark }}</a></th>
         </tr>
       </thead>
       <tbody>
@@ -47,8 +50,9 @@
           <tr>
             <td><a href="/blocks?chain={{ block.blockchain_key }}">{{ block.blockchain_key }}</a></td>
             <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}">{{ block.number }}</a></td>
-            <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}">{{ block.block_hash }}</a></td>
+            <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}" title="{{ block.block_hash }}">{{ block.block_hash_short }}</a></td>
             <td>{{ block.issued_at }}</td>
+            <td>{{ block.ledger_counts }}</td>
             <td>{{ block.confirmation_status }}</td>
           </tr>
         {% endfor %}

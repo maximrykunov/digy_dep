@@ -1,14 +1,17 @@
 use askama::Template;
+use axum::Router;
 use axum::extract::{Form, Path, State};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use serde::Deserialize;
 
-use digy_dep::db::{self, Asset, AssetBlockchain, Blockchain};
 use crate::policy::{Action, CurrentUser, Nav};
+use digy_dep::db::{self, Asset, AssetBlockchain, Blockchain};
 
-use super::{checked, finish_save, found, render, require, require_key, AppError, AppState, AuthUser, FormMeta};
+use super::{
+    AppError, AppState, AuthUser, FormMeta, checked, finish_save, found, render, require,
+    require_key,
+};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -120,7 +123,14 @@ async fn index(
 
 async fn new_asset(AuthUser(user): AuthUser) -> Result<Html<String>, AppError> {
     require(&user, Action::ManageAssets)?;
-    render_asset(&user, "Новый актив", "/assets/new", false, AssetData::empty(), None)
+    render_asset(
+        &user,
+        "Новый актив",
+        "/assets/new",
+        false,
+        AssetData::empty(),
+        None,
+    )
 }
 
 async fn create_asset(
@@ -131,7 +141,15 @@ async fn create_asset(
     require(&user, Action::ManageAssets)?;
     let data = AssetData::from_body(&body, body.key.as_deref().unwrap_or(""));
     if let Some(error) = validate_asset(&data, true) {
-        return Ok(render_asset(&user, "Новый актив", "/assets/new", false, data, Some(error))?.into_response());
+        return Ok(render_asset(
+            &user,
+            "Новый актив",
+            "/assets/new",
+            false,
+            data,
+            Some(error),
+        )?
+        .into_response());
     }
 
     finish_save(
@@ -147,7 +165,16 @@ async fn create_asset(
         .map(|_| true),
         "Актив с таким ключом уже есть",
         "/assets",
-        |error| render_asset(&user, "Новый актив", "/assets/new", false, data, Some(error)),
+        |error| {
+            render_asset(
+                &user,
+                "Новый актив",
+                "/assets/new",
+                false,
+                data,
+                Some(error),
+            )
+        },
     )
 }
 
@@ -204,7 +231,16 @@ async fn new_link(
     AuthUser(user): AuthUser,
 ) -> Result<Html<String>, AppError> {
     require(&user, Action::ManageAssets)?;
-    render_link(&state, &user, "Новая связка актива и сети", "/asset_blockchains/new", false, LinkData::empty(), None).await
+    render_link(
+        &state,
+        &user,
+        "Новая связка актива и сети",
+        "/asset_blockchains/new",
+        false,
+        LinkData::empty(),
+        None,
+    )
+    .await
 }
 
 async fn create_link(
@@ -271,9 +307,11 @@ async fn update_link(
     let action = format!("/asset_blockchains/{key}");
     let title = format!("Связка {}", data.key);
     if let Some(error) = validate_link(&data, false) {
-        return Ok(render_link(&state, &user, &title, &action, true, data, Some(error))
-            .await?
-            .into_response());
+        return Ok(
+            render_link(&state, &user, &title, &action, true, data, Some(error))
+                .await?
+                .into_response(),
+        );
     }
 
     save_link(&state, &user, &key, &title, &action, data).await
@@ -326,7 +364,10 @@ async fn save_link(
             action,
             !action.ends_with("/new"),
             data,
-            Some("Такая связка уже есть: ключ, пара актив/сеть, контракт или native-актив".to_string()),
+            Some(
+                "Такая связка уже есть: ключ, пара актив/сеть, контракт или native-актив"
+                    .to_string(),
+            ),
         )
         .await?
         .into_response()),
@@ -418,7 +459,9 @@ impl LinkView {
             kind: if row.is_native { "native" } else { "token" },
             token_standard: row.token_standard.unwrap_or_else(|| "-".to_string()),
             decimals: row.decimals,
-            contract: row.token_contract_address.unwrap_or_else(|| "-".to_string()),
+            contract: row
+                .token_contract_address
+                .unwrap_or_else(|| "-".to_string()),
             enabled: row.enabled,
         }
     }

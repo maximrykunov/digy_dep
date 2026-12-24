@@ -4,8 +4,8 @@ mod web;
 
 use anyhow::{Context, Result};
 use digy_dep::db;
-use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -56,7 +56,14 @@ async fn seed(pool: &PgPool) -> Result<()> {
         .context("не удалось записать seed-данные")?;
 
     seed_admin_user(pool, "admin@digy.local", "admin", "admin", "admin").await?;
-    seed_admin_user(pool, "operator@digy.local", "operator", "operator", "operator").await?;
+    seed_admin_user(
+        pool,
+        "operator@digy.local",
+        "operator",
+        "operator",
+        "operator",
+    )
+    .await?;
     seed_admin_user(pool, "viewer@digy.local", "viewer", "viewer", "viewer").await?;
     Ok(())
 }

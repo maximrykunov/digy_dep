@@ -88,7 +88,9 @@ async fn upsert_rewrites_pending_header_when_hash_changes() {
         .await
         .unwrap();
 
-    let blocks = db::list_recent_blocks(&pool, "worker_store", 20).await.unwrap();
+    let blocks = db::list_recent_blocks(&pool, "worker_store", 20)
+        .await
+        .unwrap();
     assert_eq!(blocks[0].block_hash, "hash-b");
     assert_eq!(blocks[0].confirmation_status, "pending");
 

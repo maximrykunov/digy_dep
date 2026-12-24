@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use digy_dep::db;
-use digy_dep::worker::supervisor::{reconcile_workers, WorkerHandle};
+use digy_dep::worker::supervisor::{WorkerHandle, reconcile_workers};
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::Mutex;
 
@@ -64,8 +64,12 @@ async fn reconcile_starts_and_stops_worker_test_chain() {
 
     let _restore = RestoreProductionChains { url: url.clone() };
 
-    db::set_blockchain_enabled(&pool, "ethereum", false).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", false).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", false)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", false)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -81,11 +85,15 @@ async fn reconcile_starts_and_stops_worker_test_chain() {
     reconcile_workers(&pool, &mut workers).await.unwrap();
     assert!(!workers.contains_key(TEST_CHAIN));
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, true).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, true)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
     assert!(workers.contains_key(TEST_CHAIN));
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, false).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, false)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -100,8 +108,12 @@ async fn reconcile_starts_and_stops_worker_test_chain() {
     }
     assert!(!workers.contains_key(TEST_CHAIN));
 
-    db::set_blockchain_enabled(&pool, "ethereum", true).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", true).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", true)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", true)
+        .await
+        .unwrap();
 
     drop(_restore);
     assert!(
@@ -139,8 +151,12 @@ async fn stop_does_not_block_reconcile_of_other_chain() {
     }
 
     const HANG_CHAIN: &str = "worker_hang";
-    db::set_blockchain_enabled(&pool, "ethereum", false).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", false).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", false)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", false)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -158,14 +174,20 @@ async fn stop_does_not_block_reconcile_of_other_chain() {
     .unwrap();
 
     let mut workers: HashMap<String, WorkerHandle> = HashMap::new();
-    db::set_blockchain_enabled(&pool, HANG_CHAIN, true).await.unwrap();
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, true).await.unwrap();
+    db::set_blockchain_enabled(&pool, HANG_CHAIN, true)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, true)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
     assert!(workers.contains_key(HANG_CHAIN));
     assert!(workers.contains_key(TEST_CHAIN));
 
     tokio::time::sleep(Duration::from_millis(300)).await;
-    db::set_blockchain_enabled(&pool, HANG_CHAIN, false).await.unwrap();
+    db::set_blockchain_enabled(&pool, HANG_CHAIN, false)
+        .await
+        .unwrap();
 
     tokio::time::timeout(
         Duration::from_secs(2),
@@ -187,7 +209,9 @@ async fn stop_does_not_block_reconcile_of_other_chain() {
         "воркер другой сети не должен завершиться из-за Stop соседней"
     );
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, false).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, false)
+        .await
+        .unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         reconcile_workers(&pool, &mut workers).await.unwrap();
@@ -210,8 +234,12 @@ async fn stop_does_not_block_reconcile_of_other_chain() {
             None => std::env::remove_var("ETH_RPC_URL"),
         }
     }
-    db::set_blockchain_enabled(&pool, "ethereum", true).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", true).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", true)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", true)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -224,8 +252,12 @@ async fn reconcile_restarts_finished_worker_after_disable_then_enable() {
 
     let _restore = RestoreProductionChains { url: url.clone() };
 
-    db::set_blockchain_enabled(&pool, "ethereum", false).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", false).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", false)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", false)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -238,11 +270,15 @@ async fn reconcile_restarts_finished_worker_after_disable_then_enable() {
     .unwrap();
 
     let mut workers: HashMap<String, WorkerHandle> = HashMap::new();
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, true).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, true)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
     assert!(workers.contains_key(TEST_CHAIN));
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, false).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, false)
+        .await
+        .unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         if workers
@@ -259,7 +295,9 @@ async fn reconcile_restarts_finished_worker_after_disable_then_enable() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, true).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, true)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
     let handle = workers
         .get(TEST_CHAIN)
@@ -269,8 +307,14 @@ async fn reconcile_restarts_finished_worker_after_disable_then_enable() {
         "reconcile must start a live worker after the previous loop exited"
     );
 
-    db::set_blockchain_enabled(&pool, TEST_CHAIN, false).await.unwrap();
+    db::set_blockchain_enabled(&pool, TEST_CHAIN, false)
+        .await
+        .unwrap();
     reconcile_workers(&pool, &mut workers).await.unwrap();
-    db::set_blockchain_enabled(&pool, "ethereum", true).await.unwrap();
-    db::set_blockchain_enabled(&pool, "tron", true).await.unwrap();
+    db::set_blockchain_enabled(&pool, "ethereum", true)
+        .await
+        .unwrap();
+    db::set_blockchain_enabled(&pool, "tron", true)
+        .await
+        .unwrap();
 }

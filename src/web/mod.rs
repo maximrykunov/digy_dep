@@ -2,23 +2,26 @@ mod addresses;
 mod assets;
 mod blockchains;
 mod blocks;
+mod sort;
+mod transactions;
+mod transfers;
 mod users;
 
 use askama::Template;
+use axum::Router;
 use axum::extract::{Form, FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use axum_extra::extract::cookie::CookieJar;
 use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::auth;
-use digy_dep::db;
 use crate::policy::{Action, CurrentUser};
+use digy_dep::db;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -68,6 +71,8 @@ pub fn router(pool: PgPool, session_secret: String) -> Router {
         .merge(assets::routes())
         .merge(blocks::routes())
         .merge(addresses::routes())
+        .merge(transactions::routes())
+        .merge(transfers::routes())
         .merge(users::routes())
         .layer(middleware::from_fn_with_state(state.clone(), require_login))
         .with_state(state)
@@ -158,7 +163,11 @@ struct LoginForm {
     password: String,
 }
 
-async fn require_login(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+async fn require_login(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     if request.uri().path() == "/login" {
         return next.run(request).await;
     }
@@ -223,7 +232,10 @@ async fn login(
 }
 
 async fn logout(jar: CookieJar) -> impl IntoResponse {
-    (jar.add(auth::clear_session_cookie()), Redirect::to("/login"))
+    (
+        jar.add(auth::clear_session_cookie()),
+        Redirect::to("/login"),
+    )
 }
 
 async fn home(AuthUser(user): AuthUser) -> Redirect {

@@ -1,15 +1,15 @@
 use askama::Template;
+use axum::Router;
 use axum::extract::{Form, Path, State};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use serde::Deserialize;
 
 use crate::auth;
-use digy_dep::db::{self, AdminUser};
 use crate::policy::{self, Action, CurrentUser, Nav};
+use digy_dep::db::{self, AdminUser};
 
-use super::{checked, finish_save, found, render, require, AppError, AppState, AuthUser, FormMeta};
+use super::{AppError, AppState, AuthUser, FormMeta, checked, finish_save, found, render, require};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -90,7 +90,15 @@ async fn create(
     let data = FormData::from_body(&body);
     let password = body.password.trim().to_string();
     if let Some(error) = validate(&data, &password, true) {
-        return Ok(render_form(&user, "Новый пользователь", "/admin_users/new", true, data, Some(error))?.into_response());
+        return Ok(render_form(
+            &user,
+            "Новый пользователь",
+            "/admin_users/new",
+            true,
+            data,
+            Some(error),
+        )?
+        .into_response());
     }
 
     let password_hash = auth::hash_password(&password)?;
@@ -107,7 +115,16 @@ async fn create(
         .map(|_| true),
         "Такой email или username уже есть",
         "/admin_users",
-        |error| render_form(&user, "Новый пользователь", "/admin_users/new", true, data, Some(error)),
+        |error| {
+            render_form(
+                &user,
+                "Новый пользователь",
+                "/admin_users/new",
+                true,
+                data,
+                Some(error),
+            )
+        },
     )
 }
 

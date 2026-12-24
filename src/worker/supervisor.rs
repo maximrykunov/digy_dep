@@ -10,7 +10,7 @@ use tokio::task::JoinHandle;
 use crate::chain::{EthClient, TronClient, rpc_url_for_chain};
 use crate::db::{self, Blockchain};
 
-use super::cycle::{run_cycle, CycleOutcome};
+use super::cycle::{CycleOutcome, run_cycle};
 
 pub struct WorkerHandle {
     pub stop: watch::Sender<bool>,

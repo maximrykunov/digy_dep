@@ -1,14 +1,17 @@
 use askama::Template;
+use axum::Router;
 use axum::extract::{Form, Path, State};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use serde::Deserialize;
 
-use digy_dep::db::{self, Blockchain};
 use crate::policy::{Action, Nav};
+use digy_dep::db::{self, Blockchain};
 
-use super::{checked, finish_save, found, render, require, require_key, AppError, AppState, AuthUser, FormMeta};
+use super::{
+    AppError, AppState, AuthUser, FormMeta, checked, finish_save, found, render, require,
+    require_key,
+};
 
 const ADAPTERS: [&str; 2] = ["ethereum", "tron"];
 
@@ -118,7 +121,15 @@ async fn create(
     require(&user, Action::ManageBlockchains)?;
     let data = FormData::from_body(&body, body.key.as_deref().unwrap_or(""));
     if let Some(error) = validate(&data, true) {
-        return Ok(render_form(&user, "Новая сеть", "/blockchains/new", false, data, Some(error))?.into_response());
+        return Ok(render_form(
+            &user,
+            "Новая сеть",
+            "/blockchains/new",
+            false,
+            data,
+            Some(error),
+        )?
+        .into_response());
     }
 
     finish_save(
@@ -136,7 +147,16 @@ async fn create(
         .map(|_| true),
         "Сеть с таким ключом уже есть",
         "/blockchains",
-        |error| render_form(&user, "Новая сеть", "/blockchains/new", false, data, Some(error)),
+        |error| {
+            render_form(
+                &user,
+                "Новая сеть",
+                "/blockchains/new",
+                false,
+                data,
+                Some(error),
+            )
+        },
     )
 }
 
