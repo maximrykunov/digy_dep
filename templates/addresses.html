@@ -1,0 +1,89 @@
+{% extends "layout.html" %}
+
+{% block title %}addresses — digy_dep{% endblock %}
+
+{% block content %}
+  <div class="toolbar">
+    <h1>Адреса</h1>
+    {% if nav.can_manage_addresses %}
+      <a class="button" href="/addresses/new">Добавить</a>
+    {% endif %}
+  </div>
+
+  <form class="filters" method="get" action="/addresses">
+    <label>
+      Сеть
+      <select name="blockchain_key">
+        <option value="">все</option>
+        {% for item in chains %}
+          <option value="{{ item.key }}" {% if item.key == blockchain_key %}selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Тип
+      <select name="address_type">
+        <option value="">все</option>
+        {% for item in address_types %}
+          <option value="{{ item }}" {% if *item == address_type %}selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Показать</button>
+  </form>
+
+  <p>Найдено: {{ found_count }}</p>
+
+  {% if addresses.is_empty() %}
+    <p class="empty">Адресов пока нет.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Сеть</th>
+          <th>Адрес</th>
+          <th>Тип</th>
+          <th>Статус</th>
+          <th>Обработка</th>
+          <th>Комментарий</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in addresses %}
+          <tr>
+            <td>{{ row.id }}</td>
+            <td><a href="/addresses?blockchain_key={{ row.blockchain_key }}">{{ row.blockchain_key }}</a></td>
+            <td>{{ row.address }}</td>
+            <td>{{ row.address_type }}</td>
+            <td>{{ row.status }}</td>
+            <td>
+              {% if row.blockchain_processing_enabled %}
+                <span class="ok">включена</span>
+              {% else %}
+                <span class="off">выключена</span>
+              {% endif %}
+            </td>
+            <td>{{ row.comment }}</td>
+            <td>
+              {% if nav.can_manage_addresses %}
+                <a class="button secondary" href="/addresses/{{ row.id }}/edit">Изменить</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="pager">
+      {% if let Some(href) = prev_href %}
+        <a class="button secondary" href="{{ href }}">Назад</a>
+      {% endif %}
+      <span class="muted">Страница {{ page }}</span>
+      {% if let Some(href) = next_href %}
+        <a class="button secondary" href="{{ href }}">Вперёд</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

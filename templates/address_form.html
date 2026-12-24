@@ -1,0 +1,41 @@
+{% extends "form_page.html" %}
+
+{% block fields %}
+  <label for="blockchain_key">Сеть</label>
+  <select id="blockchain_key" name="blockchain_key">
+    {% for chain in chains %}
+      <option value="{{ chain.key }}" {% if chain.key == address.blockchain_key %}selected{% endif %}>{{ chain.name }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="address">Адрес</label>
+  <input id="address" name="address" type="text" value="{{ address.address }}" required>
+
+  <label for="address_type">Тип</label>
+  <select id="address_type" name="address_type">
+    {% for item in address_types %}
+      <option value="{{ item }}" {% if address.address_type == *item %}selected{% endif %}>{{ item }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="status">Статус</label>
+  <select id="status" name="status">
+    {% for item in statuses %}
+      <option value="{{ item }}" {% if address.status == *item %}selected{% endif %}>{{ item }}</option>
+    {% endfor %}
+  </select>
+
+  <label>
+    <input type="checkbox" name="blockchain_processing_enabled" value="1" {% if address.blockchain_processing_enabled %}checked{% endif %}>
+    Обработка блокчейна включена
+  </label>
+
+  <label for="comment">Комментарий</label>
+  <input id="comment" name="comment" type="text" value="{{ address.comment }}">
+
+  <label for="cluster_id">Cluster ID</label>
+  <input id="cluster_id" name="cluster_id" type="text" value="{{ address.cluster_id }}">
+
+  <label for="metadata">Metadata (JSON)</label>
+  <textarea id="metadata" name="metadata">{{ address.metadata }}</textarea>
+{% endblock %}

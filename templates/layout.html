@@ -23,7 +23,8 @@
     button.secondary, .button.secondary { background: #6b7280; }
     form.inline { display: inline; }
     label { display: block; margin: 12px 0 4px; }
-    input[type=text], input[type=number], input[type=email], input[type=password], select { width: 100%; max-width: 520px; padding: 8px; }
+    input[type=text], input[type=number], input[type=email], input[type=password], select, textarea { width: 100%; max-width: 520px; padding: 8px; }
+    textarea { min-height: 96px; font-family: monospace; }
     .error { background: #fee2e2; color: #991b1b; padding: 10px; }
     .empty { background: white; padding: 16px; }
     .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -46,6 +47,9 @@
       {% endif %}
       {% if nav.show_blocks %}
         <a href="/blocks" class="{% if nav.active == "blocks" %}active{% endif %}">blocks</a>
+      {% endif %}
+      {% if nav.show_addresses %}
+        <a href="/addresses" class="{% if nav.active == "addresses" %}active{% endif %}">addresses</a>
       {% endif %}
       {% if nav.show_admin_users %}
         <a href="/admin_users" class="{% if nav.active == "admin_users" %}active{% endif %}">admin_users</a>

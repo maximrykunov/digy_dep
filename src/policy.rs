@@ -5,6 +5,8 @@ pub enum Action {
     ViewAssets,
     ManageAssets,
     ViewBlocks,
+    ViewAddresses,
+    ManageAddresses,
     ManageAdminUsers,
 }
 
@@ -21,7 +23,10 @@ impl CurrentUser {
             "admin" => true,
             "operator" => matches!(
                 action,
-                Action::ViewBlockchains | Action::ViewAssets | Action::ViewBlocks
+                Action::ViewBlockchains
+                    | Action::ViewAssets
+                    | Action::ViewBlocks
+                    | Action::ViewAddresses
             ),
             "viewer" => matches!(action, Action::ViewBlocks),
             _ => false,
@@ -46,9 +51,11 @@ pub struct Nav {
     pub show_blockchains: bool,
     pub show_assets: bool,
     pub show_blocks: bool,
+    pub show_addresses: bool,
     pub show_admin_users: bool,
     pub can_manage_blockchains: bool,
     pub can_manage_assets: bool,
+    pub can_manage_addresses: bool,
     pub can_manage_admin_users: bool,
 }
 
@@ -61,9 +68,11 @@ impl Nav {
             show_blockchains: user.allows(Action::ViewBlockchains),
             show_assets: user.allows(Action::ViewAssets),
             show_blocks: user.allows(Action::ViewBlocks),
+            show_addresses: user.allows(Action::ViewAddresses),
             show_admin_users: user.allows(Action::ManageAdminUsers),
             can_manage_blockchains: user.allows(Action::ManageBlockchains),
             can_manage_assets: user.allows(Action::ManageAssets),
+            can_manage_addresses: user.allows(Action::ManageAddresses),
             can_manage_admin_users: user.allows(Action::ManageAdminUsers),
         }
     }

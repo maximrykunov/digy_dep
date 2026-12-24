@@ -12,15 +12,16 @@ Start/Stop включает и выключает воркер сети. Пос�
 
 ## Что уже есть
 
-- таблицы `assets`, `blockchains`, `asset_blockchains`, `blocks` по схеме depositary
+- таблицы `assets`, `blockchains`, `asset_blockchains`, `blocks`, `addresses` по схеме depositary
 - seed: ETH, TRX, USDT в сетях Ethereum и Tron
 - клиенты Ethereum и Tron читают последний блок и блок по номеру
 - RPC берётся из `ETH_RPC_URL` / `TRON_RPC_URL`, а если переменная пустая — из `blockchains.node_url`
 - воркеры читают шапки блоков, пишут их в `blocks` и двигают курсор сети
 - супервизор каждые 2 секунды смотрит `blockchains.enabled` и поднимает или гасит воркер сети
-- админка: меню `blockchains`, `assets`, `blocks`, `admin_users`
+- админка: меню `blockchains`, `assets`, `blocks`, `addresses`, `admin_users`
 - Start/Stop сетей, просмотр последних блоков
-- `blockchains`, `assets`, `asset_blockchains` и `admin_users`: список, создание и редактирование
+- `blockchains`, `assets`, `asset_blockchains`, `addresses` и `admin_users`: список, создание и редактирование
+- `/addresses` фильтрует список по `address_type` и `blockchain_key`
 - вход по паролю и policy:
   - `admin` может всё
   - `operator` может смотреть всё, кроме `admin_users`

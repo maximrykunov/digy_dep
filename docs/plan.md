@@ -24,7 +24,8 @@
 
 ## Решения, которые уже приняты
 
-- Схема близка к depositary: `assets`, `blockchains`, `asset_blockchains`, `blocks`.
+- Схема близка к depositary: `assets`, `blockchains`, `asset_blockchains`, `blocks`, `addresses`.
+- Колонка типа адреса называется `address_type`: `deposit`, `withdraw`, `external`, `service`.
 - Адрес контракта лежит в `asset_blockchains.token_contract_address`.
 - У блоков `confirmation_status`: `pending`, `confirmed`, `orphaned`.
 - Интервал опроса хранится в `blockchains.poll_interval_secs`.

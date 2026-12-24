@@ -57,6 +57,19 @@ pub struct AssetBlockchain {
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub struct Address {
+    pub id: i64,
+    pub blockchain_key: String,
+    pub address: String,
+    pub address_type: String,
+    pub status: String,
+    pub blockchain_processing_enabled: bool,
+    pub comment: Option<String>,
+    pub metadata: serde_json::Value,
+    pub cluster_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
 pub struct AdminUser {
     pub id: i64,
     pub email: String,
@@ -427,6 +440,135 @@ pub async fn get_block(
     .fetch_optional(pool)
     .await
     .context("не удалось прочитать блок")
+}
+
+const ADDRESS_COLUMNS: &str = "id, blockchain_key, address, address_type, status,
+            blockchain_processing_enabled, comment, metadata, cluster_id";
+
+pub async fn count_addresses(
+    pool: &PgPool,
+    blockchain_key: Option<&str>,
+    address_type: Option<&str>,
+) -> Result<i64> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM addresses
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND ($2::text IS NULL OR address_type = $2)",
+    )
+    .bind(blockchain_key)
+    .bind(address_type)
+    .fetch_one(pool)
+    .await
+    .context("не удалось посчитать адреса")
+}
+
+pub async fn list_addresses_page(
+    pool: &PgPool,
+    blockchain_key: Option<&str>,
+    address_type: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Address>> {
+    sqlx::query_as::<_, Address>(&format!(
+        "SELECT {ADDRESS_COLUMNS}
+         FROM addresses
+         WHERE ($1::text IS NULL OR blockchain_key = $1)
+           AND ($2::text IS NULL OR address_type = $2)
+         ORDER BY id DESC
+         LIMIT $3 OFFSET $4"
+    ))
+    .bind(blockchain_key)
+    .bind(address_type)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать страницу адресов")
+}
+
+pub async fn get_address(pool: &PgPool, id: i64) -> Result<Option<Address>> {
+    sqlx::query_as::<_, Address>(&format!(
+        "SELECT {ADDRESS_COLUMNS}
+         FROM addresses
+         WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .context("не удалось прочитать адрес")
+}
+
+pub async fn create_address(
+    pool: &PgPool,
+    blockchain_key: &str,
+    address: &str,
+    address_type: &str,
+    status: &str,
+    blockchain_processing_enabled: bool,
+    comment: Option<&str>,
+    metadata: &serde_json::Value,
+    cluster_id: Option<i64>,
+) -> Result<i64> {
+    sqlx::query_scalar(
+        "INSERT INTO addresses (
+             blockchain_key, address, address_type, status,
+             blockchain_processing_enabled, comment, metadata, cluster_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id",
+    )
+    .bind(blockchain_key)
+    .bind(address)
+    .bind(address_type)
+    .bind(status)
+    .bind(blockchain_processing_enabled)
+    .bind(comment)
+    .bind(metadata)
+    .bind(cluster_id)
+    .fetch_one(pool)
+    .await
+    .context("не удалось создать адрес")
+}
+
+pub async fn update_address(
+    pool: &PgPool,
+    id: i64,
+    blockchain_key: &str,
+    address: &str,
+    address_type: &str,
+    status: &str,
+    blockchain_processing_enabled: bool,
+    comment: Option<&str>,
+    metadata: &serde_json::Value,
+    cluster_id: Option<i64>,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE addresses
+         SET blockchain_key = $2,
+             address = $3,
+             address_type = $4,
+             status = $5,
+             blockchain_processing_enabled = $6,
+             comment = $7,
+             metadata = $8,
+             cluster_id = $9,
+             updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(blockchain_key)
+    .bind(address)
+    .bind(address_type)
+    .bind(status)
+    .bind(blockchain_processing_enabled)
+    .bind(comment)
+    .bind(metadata)
+    .bind(cluster_id)
+    .execute(pool)
+    .await
+    .context("не удалось сохранить адрес")?;
+
+    Ok(result.rows_affected() > 0)
 }
 
 pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUser>> {

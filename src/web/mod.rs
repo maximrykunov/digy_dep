@@ -1,3 +1,4 @@
+mod addresses;
 mod assets;
 mod blockchains;
 mod blocks;
@@ -66,6 +67,7 @@ pub fn router(pool: PgPool, session_secret: String) -> Router {
         .merge(blockchains::routes())
         .merge(assets::routes())
         .merge(blocks::routes())
+        .merge(addresses::routes())
         .merge(users::routes())
         .layer(middleware::from_fn_with_state(state.clone(), require_login))
         .with_state(state)
