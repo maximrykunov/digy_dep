@@ -4,75 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}digy_dep{% endblock %}</title>
-  <style>
-    :root { color-scheme: light; }
-    body { font-family: sans-serif; margin: 0; background: #f4f1ea; color: #1f1f1f; }
-    header, main { max-width: 1080px; margin: 0 auto; padding: 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-    nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    nav a { text-decoration: none; padding: 6px 10px; background: white; color: #1f1f1f; }
-    nav a.active { background: #1f1f1f; color: white; }
-    a { color: #0b57d0; }
-    table { width: 100%; border-collapse: collapse; background: white; margin-bottom: 24px; }
-    th, td { border-bottom: 1px solid #ddd; padding: 10px; text-align: left; vertical-align: top; }
-    th a.sort { color: inherit; text-decoration: none; }
-    th a.sort:hover { text-decoration: underline; }
-    h2 { margin: 24px 0 12px; }
-    .muted { color: #666; }
-    .ok { color: #0b7a32; font-weight: 600; }
-    .off { color: #9a3412; font-weight: 600; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button, .button { border: 0; background: #1f1f1f; color: white; padding: 8px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
-    button.secondary, .button.secondary { background: #6b7280; }
-    form.inline { display: inline; }
-    label { display: block; margin: 12px 0 4px; }
-    input[type=text], input[type=number], input[type=email], input[type=password], select, textarea { width: 100%; max-width: 520px; padding: 8px; }
-    textarea { min-height: 96px; font-family: monospace; }
-    .error { background: #fee2e2; color: #991b1b; padding: 10px; }
-    .empty { background: white; padding: 16px; }
-    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .userbox { display: flex; gap: 8px; align-items: center; }
-    .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; background: white; padding: 12px; margin-bottom: 16px; }
-    .filters label { margin: 0; }
-    .filters select { min-width: 160px; }
-    .pager { display: flex; gap: 12px; align-items: center; margin-bottom: 24px; }
-  </style>
+  <link rel="stylesheet" href="/static/admin.css">
 </head>
 <body>
-  <header>
-    <strong><a href="/">digy_dep</a></strong>
-    <nav>
-      {% if nav.show_blockchains %}
-        <a href="/blockchains" class="{% if nav.active == "blockchains" %}active{% endif %}">blockchains</a>
-      {% endif %}
-      {% if nav.show_assets %}
-        <a href="/assets" class="{% if nav.active == "assets" %}active{% endif %}">assets</a>
-      {% endif %}
-      {% if nav.show_blocks %}
-        <a href="/blocks" class="{% if nav.active == "blocks" %}active{% endif %}">blocks</a>
-      {% endif %}
-      {% if nav.show_transactions %}
-        <a href="/transactions" class="{% if nav.active == "transactions" %}active{% endif %}">transactions</a>
-      {% endif %}
-      {% if nav.show_transfers %}
-        <a href="/transfers" class="{% if nav.active == "transfers" %}active{% endif %}">transfers</a>
-      {% endif %}
-      {% if nav.show_addresses %}
-        <a href="/addresses" class="{% if nav.active == "addresses" %}active{% endif %}">addresses</a>
-      {% endif %}
-      {% if nav.show_admin_users %}
-        <a href="/admin_users" class="{% if nav.active == "admin_users" %}active{% endif %}">admin_users</a>
-      {% endif %}
-    </nav>
-    <div class="userbox">
-      <span class="muted">{{ nav.username }} · {{ nav.role }}</span>
-      <form class="inline" method="post" action="/logout">
-        <button type="submit" class="secondary">Выйти</button>
-      </form>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <a href="/"><strong>digy_dep</strong></a>
+        <p class="muted">{{ nav.role }}</p>
+      </div>
+      <nav>
+        {% if nav.show_blockchains %}
+          <a href="/blockchains" class="{% if nav.active == "blockchains" %}active{% endif %}">blockchains</a>
+        {% endif %}
+        {% if nav.show_assets %}
+          <a href="/assets" class="{% if nav.active == "assets" %}active{% endif %}">assets</a>
+        {% endif %}
+        {% if nav.show_blocks %}
+          <a href="/blocks" class="{% if nav.active == "blocks" %}active{% endif %}">blocks</a>
+        {% endif %}
+        {% if nav.show_transactions %}
+          <a href="/transactions" class="{% if nav.active == "transactions" %}active{% endif %}">transactions</a>
+        {% endif %}
+        {% if nav.show_transfers %}
+          <a href="/transfers" class="{% if nav.active == "transfers" %}active{% endif %}">transfers</a>
+        {% endif %}
+        {% if nav.show_addresses %}
+          <a href="/addresses" class="{% if nav.active == "addresses" %}active{% endif %}">addresses</a>
+        {% endif %}
+        {% if nav.show_admin_users %}
+          <a href="/admin_users" class="{% if nav.active == "admin_users" %}active{% endif %}">admin_users</a>
+        {% endif %}
+      </nav>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="userbox">
+          <span class="muted">{{ nav.username }} · {{ nav.role }}</span>
+          <form class="inline" method="post" action="/logout">
+            <button type="submit" class="ghost">Выйти</button>
+          </form>
+        </div>
+      </header>
+      <main>
+        {% block content %}{% endblock %}
+      </main>
     </div>
-  </header>
-  <main>
-    {% block content %}{% endblock %}
-  </main>
+  </div>
 </body>
 </html>

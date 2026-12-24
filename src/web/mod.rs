@@ -64,6 +64,19 @@ pub fn router(pool: PgPool, session_secret: String) -> Router {
     };
 
     Router::new()
+        .route("/static/admin.css", get(static_admin_css))
+        .route(
+            "/static/fonts/geist-latin-wght-normal.woff2",
+            get(static_font_latin),
+        )
+        .route(
+            "/static/fonts/geist-latin-ext-wght-normal.woff2",
+            get(static_font_latin_ext),
+        )
+        .route(
+            "/static/fonts/geist-cyrillic-wght-normal.woff2",
+            get(static_font_cyrillic),
+        )
         .route("/login", get(login_form).post(login))
         .route("/logout", post(logout))
         .route("/", get(home))
@@ -168,7 +181,8 @@ async fn require_login(
     mut request: Request,
     next: Next,
 ) -> Response {
-    if request.uri().path() == "/login" {
+    let path = request.uri().path();
+    if path == "/login" || path.starts_with("/static/") {
         return next.run(request).await;
     }
 
@@ -196,6 +210,34 @@ async fn require_login(
             (StatusCode::INTERNAL_SERVER_ERROR, "Внутренняя ошибка").into_response()
         }
     }
+}
+
+async fn static_admin_css() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../static/admin.css"),
+    )
+}
+
+async fn static_font_latin() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "font/woff2")],
+        include_bytes!("../../static/fonts/geist-latin-wght-normal.woff2").as_slice(),
+    )
+}
+
+async fn static_font_latin_ext() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "font/woff2")],
+        include_bytes!("../../static/fonts/geist-latin-ext-wght-normal.woff2").as_slice(),
+    )
+}
+
+async fn static_font_cyrillic() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "font/woff2")],
+        include_bytes!("../../static/fonts/geist-cyrillic-wght-normal.woff2").as_slice(),
+    )
 }
 
 async fn login_form() -> Result<Html<String>, AppError> {

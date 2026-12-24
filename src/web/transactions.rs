@@ -1,17 +1,17 @@
 use askama::Template;
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Html;
 use axum::routing::get;
 use serde::Deserialize;
 
 use crate::policy::{Action, Nav};
-use digy_dep::db::{self, Blockchain, TransactionRow};
+use digy_dep::db::{self, Blockchain, TransactionDetail, TransactionRow, TransferRow};
 
 use super::sort::{
     SortCol, finish_href, next_dir, normalize_dir, normalize_sort, push_param, sort_mark,
 };
-use super::{AppError, AppState, AuthUser, render, require};
+use super::{AppError, AppState, AuthUser, found, render, require};
 
 const PAGE_SIZE: i64 = 50;
 const STATUSES: [&str; 3] = ["pending", "confirmed", "orphaned"];
@@ -20,7 +20,9 @@ const DEFAULT_SORT: &str = "time";
 const DEFAULT_DIR: &str = "desc";
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/transactions", get(index))
+    Router::new()
+        .route("/transactions", get(index))
+        .route("/transactions/{chain}/{txid}", get(show))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -62,6 +64,36 @@ struct TransactionView {
     issued_at: String,
     confirmation_status: String,
     execution_status: String,
+}
+
+#[derive(Template)]
+#[template(path = "transaction.html")]
+struct TransactionTemplate {
+    nav: Nav,
+    tx: TransactionDetailView,
+    transfers: Vec<TransactionTransferView>,
+}
+
+struct TransactionDetailView {
+    blockchain_key: String,
+    txid: String,
+    block_number: String,
+    issued_at: String,
+    confirmation_status: String,
+    execution_status: String,
+    fee_amount: String,
+    fee_asset_blockchain_key: String,
+    raw_data: String,
+}
+
+struct TransactionTransferView {
+    from_address_id: i64,
+    to_address_id: i64,
+    from_address: String,
+    to_address: String,
+    amount: String,
+    asset_blockchain_key: String,
+    confirmation_status: String,
 }
 
 async fn index(
@@ -185,6 +217,24 @@ async fn index(
     })
 }
 
+async fn show(
+    State(state): State<AppState>,
+    Path((chain, txid)): Path<(String, String)>,
+    AuthUser(user): AuthUser,
+) -> Result<Html<String>, AppError> {
+    require(&user, Action::ViewTransactions)?;
+    let tx = found(db::get_transaction(&state.pool, &chain, &txid).await).await?;
+    let transfers = db::list_transaction_transfers(&state.pool, tx.id).await?;
+    render(TransactionTemplate {
+        nav: Nav::new(&user, "transactions"),
+        tx: TransactionDetailView::from(tx),
+        transfers: transfers
+            .into_iter()
+            .map(TransactionTransferView::from)
+            .collect(),
+    })
+}
+
 fn nonempty(value: Option<String>) -> Option<String> {
     value.and_then(|value| {
         let trimmed = value.trim();
@@ -259,6 +309,40 @@ impl From<TransactionRow> for TransactionView {
             issued_at: row.issued_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
             confirmation_status: row.confirmation_status,
             execution_status: row.execution_status.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<TransactionDetail> for TransactionDetailView {
+    fn from(row: TransactionDetail) -> Self {
+        Self {
+            blockchain_key: row.blockchain_key,
+            txid: row.txid,
+            block_number: row
+                .block_number
+                .map(|number| number.to_string())
+                .unwrap_or_default(),
+            issued_at: row.issued_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            confirmation_status: row.confirmation_status,
+            execution_status: row.execution_status.unwrap_or_default(),
+            fee_amount: row.fee_amount.unwrap_or_default(),
+            fee_asset_blockchain_key: row.fee_asset_blockchain_key.unwrap_or_default(),
+            raw_data: serde_json::to_string_pretty(&row.raw_data)
+                .unwrap_or_else(|_| row.raw_data.to_string()),
+        }
+    }
+}
+
+impl From<TransferRow> for TransactionTransferView {
+    fn from(row: TransferRow) -> Self {
+        Self {
+            from_address_id: row.from_address_id,
+            to_address_id: row.to_address_id,
+            from_address: row.from_address,
+            to_address: row.to_address,
+            amount: row.amount,
+            asset_blockchain_key: row.asset_blockchain_key,
+            confirmation_status: row.confirmation_status,
         }
     }
 }

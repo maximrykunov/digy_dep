@@ -1,0 +1,68 @@
+{% extends "layout.html" %}
+
+{% block title %}address {{ address.blockchain_key }} {{ address.address }} — digy_dep{% endblock %}
+
+{% block content %}
+  <p><a href="/addresses">Назад к списку</a></p>
+  <div class="toolbar">
+    <h1>Адрес</h1>
+    {% if nav.can_manage_addresses %}
+      <a class="button secondary" href="/addresses/{{ address.id }}/edit">Изменить</a>
+    {% endif %}
+  </div>
+  <table>
+    <tbody>
+      <tr><th>ID</th><td>{{ address.id }}</td></tr>
+      <tr><th>Сеть</th><td>{{ address.blockchain_key }}</td></tr>
+      <tr><th>Адрес</th><td>{{ address.address }}</td></tr>
+      <tr><th>Тип</th><td>{{ address.address_type }}</td></tr>
+      <tr><th>Статус</th><td>{{ address.status }}</td></tr>
+      <tr>
+        <th>Обработка</th>
+        <td>
+          {% if address.blockchain_processing_enabled %}
+            <span class="ok">включена</span>
+          {% else %}
+            <span class="off">выключена</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><th>Комментарий</th><td>{{ address.comment }}</td></tr>
+      <tr><th>Cluster ID</th><td>{{ address.cluster_id }}</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Metadata</h2>
+  <pre class="raw-data">{{ address.metadata }}</pre>
+
+  <h2>Переводы</h2>
+  {% if transfers.is_empty() %}
+    <p class="empty">У адреса нет переводов.</p>
+  {% else %}
+    <p class="muted">Показаны последние {{ transfers.len() }}.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Txid</th>
+          <th>Откуда</th>
+          <th>Куда</th>
+          <th>Сумма</th>
+          <th>Актив</th>
+          <th>Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for transfer in transfers %}
+          <tr>
+            <td><a href="/transactions/{{ transfer.blockchain_key }}/{{ transfer.txid }}">{{ transfer.txid }}</a></td>
+            <td><a href="/addresses/{{ transfer.from_address_id }}">{{ transfer.from_address }}</a></td>
+            <td><a href="/addresses/{{ transfer.to_address_id }}">{{ transfer.to_address }}</a></td>
+            <td>{{ transfer.amount }}</td>
+            <td>{{ transfer.asset_blockchain_key }}</td>
+            <td>{{ transfer.confirmation_status }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}

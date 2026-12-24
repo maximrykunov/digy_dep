@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+
+{% block title %}transaction {{ tx.blockchain_key }} {{ tx.txid }} — digy_dep{% endblock %}
+
+{% block content %}
+  <p><a href="/transactions">Назад к списку</a></p>
+  <h1>Транзакция</h1>
+  <table>
+    <tbody>
+      <tr><th>Сеть</th><td>{{ tx.blockchain_key }}</td></tr>
+      <tr><th>Txid</th><td>{{ tx.txid }}</td></tr>
+      <tr>
+        <th>Блок</th>
+        <td>
+          {% if !tx.block_number.is_empty() %}
+            <a href="/blocks/{{ tx.blockchain_key }}/{{ tx.block_number }}">{{ tx.block_number }}</a>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><th>Время</th><td>{{ tx.issued_at }}</td></tr>
+      <tr><th>Статус</th><td>{{ tx.confirmation_status }}</td></tr>
+      <tr><th>Исполнение</th><td>{{ tx.execution_status }}</td></tr>
+      <tr>
+        <th>Комиссия</th>
+        <td>
+          {% if !tx.fee_amount.is_empty() %}
+            {{ tx.fee_amount }}{% if !tx.fee_asset_blockchain_key.is_empty() %} {{ tx.fee_asset_blockchain_key }}{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Переводы</h2>
+  {% if transfers.is_empty() %}
+    <p class="empty">У транзакции нет переводов.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>Откуда</th>
+          <th>Куда</th>
+          <th>Сумма</th>
+          <th>Актив</th>
+          <th>Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for transfer in transfers %}
+          <tr>
+            <td><a href="/addresses/{{ transfer.from_address_id }}">{{ transfer.from_address }}</a></td>
+            <td><a href="/addresses/{{ transfer.to_address_id }}">{{ transfer.to_address }}</a></td>
+            <td>{{ transfer.amount }}</td>
+            <td>{{ transfer.asset_blockchain_key }}</td>
+            <td>{{ transfer.confirmation_status }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  <h2>raw_data</h2>
+  <pre class="raw-data">{{ tx.raw_data }}</pre>
+{% endblock %}

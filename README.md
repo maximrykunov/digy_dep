@@ -19,7 +19,7 @@ Start/Stop включает и выключает воркер сети. Пос�
 - RPC берётся из `ETH_RPC_URL` / `TRON_RPC_URL`, а если переменная пустая — из `blockchains.node_url`
 - воркеры читают полные блоки пакетно: Ethereum через `eth_getBlockReceipts`, Tron через `gettransactioninfobyblocknum`; pending-окно сверяется по шапке, полный блок читается снова только при смене хеша
 - супервизор каждые 2 секунды смотрит `blockchains.enabled` и поднимает или гасит воркер сети
-- админка: меню `blockchains`, `assets`, `blocks`, `transactions`, `transfers`, `addresses`, `admin_users`
+- админка: боковое меню `blockchains`, `assets`, `blocks`, `transactions`, `transfers`, `addresses`, `admin_users`; стили и шрифт Geist лежат в `static/`
 - Start/Stop сетей, просмотр последних блоков
 - `blockchains`, `assets`, `asset_blockchains`, `addresses` и `admin_users`: список, создание и редактирование
 - `/addresses` фильтрует список по `address_type` и `blockchain_key`

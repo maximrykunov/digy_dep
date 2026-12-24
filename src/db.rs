@@ -456,10 +456,26 @@ pub struct TransactionRow {
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub struct TransactionDetail {
+    pub id: i64,
+    pub blockchain_key: String,
+    pub txid: String,
+    pub block_number: Option<i64>,
+    pub issued_at: DateTime<Utc>,
+    pub confirmation_status: String,
+    pub execution_status: Option<String>,
+    pub fee_amount: Option<String>,
+    pub fee_asset_blockchain_key: Option<String>,
+    pub raw_data: serde_json::Value,
+}
+
+#[derive(Debug, Clone, FromRow)]
 pub struct TransferRow {
     pub id: i64,
     pub blockchain_key: String,
     pub txid: String,
+    pub from_address_id: i64,
+    pub to_address_id: i64,
     pub from_address: String,
     pub to_address: String,
     pub amount: String,
@@ -553,6 +569,7 @@ pub async fn list_transfers_page(
     let order = transfers_order(sort, dir);
     sqlx::query_as::<_, TransferRow>(&format!(
         "SELECT t.id, tx.blockchain_key, tx.txid,
+                t.from_address_id, t.to_address_id,
                 fa.address AS from_address, ta.address AS to_address,
                 t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
          FROM transfers t
@@ -574,6 +591,51 @@ pub async fn list_transfers_page(
     .fetch_all(pool)
     .await
     .context("не удалось прочитать страницу переводов")
+}
+
+pub async fn get_transaction(
+    pool: &PgPool,
+    blockchain_key: &str,
+    txid: &str,
+) -> Result<Option<TransactionDetail>> {
+    sqlx::query_as::<_, TransactionDetail>(
+        "SELECT tx.id, tx.blockchain_key, tx.txid, tx.block_number, tx.issued_at,
+                tx.confirmation_status, tx.execution_status,
+                tx.fee_amount::text AS fee_amount, tx.fee_asset_blockchain_key,
+                tx.raw_data
+         FROM transactions tx
+         WHERE tx.blockchain_key = $1
+           AND tx.txid = $2
+         ORDER BY CASE WHEN tx.confirmation_status = 'orphaned' THEN 1 ELSE 0 END, tx.id DESC
+         LIMIT 1",
+    )
+    .bind(blockchain_key)
+    .bind(txid)
+    .fetch_optional(pool)
+    .await
+    .context("не удалось прочитать транзакцию")
+}
+
+pub async fn list_transaction_transfers(
+    pool: &PgPool,
+    transaction_id: i64,
+) -> Result<Vec<TransferRow>> {
+    sqlx::query_as::<_, TransferRow>(
+        "SELECT t.id, tx.blockchain_key, tx.txid,
+                t.from_address_id, t.to_address_id,
+                fa.address AS from_address, ta.address AS to_address,
+                t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
+         FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         JOIN addresses fa ON fa.id = t.from_address_id
+         JOIN addresses ta ON ta.id = t.to_address_id
+         WHERE t.transaction_id = $1
+         ORDER BY t.id",
+    )
+    .bind(transaction_id)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать переводы транзакции")
 }
 
 pub async fn list_block_transactions(
@@ -605,6 +667,7 @@ pub async fn list_block_transfers(
 ) -> Result<Vec<TransferRow>> {
     sqlx::query_as::<_, TransferRow>(
         "SELECT t.id, tx.blockchain_key, tx.txid,
+                t.from_address_id, t.to_address_id,
                 fa.address AS from_address, ta.address AS to_address,
                 t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
          FROM transfers t
@@ -622,6 +685,32 @@ pub async fn list_block_transfers(
     .fetch_all(pool)
     .await
     .context("не удалось прочитать переводы блока")
+}
+
+pub async fn list_address_transfers(
+    pool: &PgPool,
+    address_id: i64,
+    limit: i64,
+) -> Result<Vec<TransferRow>> {
+    sqlx::query_as::<_, TransferRow>(
+        "SELECT t.id, tx.blockchain_key, tx.txid,
+                t.from_address_id, t.to_address_id,
+                fa.address AS from_address, ta.address AS to_address,
+                t.amount::text AS amount, t.asset_blockchain_key, t.confirmation_status
+         FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         JOIN addresses fa ON fa.id = t.from_address_id
+         JOIN addresses ta ON ta.id = t.to_address_id
+         WHERE (t.from_address_id = $1 OR t.to_address_id = $1)
+           AND t.confirmation_status <> 'orphaned'
+         ORDER BY tx.issued_at DESC, t.id DESC
+         LIMIT $2",
+    )
+    .bind(address_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .context("не удалось прочитать переводы адреса")
 }
 
 pub async fn get_block(

@@ -48,7 +48,7 @@
       <tbody>
         {% for block in blocks %}
           <tr>
-            <td><a href="/blocks?chain={{ block.blockchain_key }}">{{ block.blockchain_key }}</a></td>
+            <td>{{ block.blockchain_key }}</td>
             <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}">{{ block.number }}</a></td>
             <td><a href="/blocks/{{ block.blockchain_key }}/{{ block.number }}" title="{{ block.block_hash }}">{{ block.block_hash_short }}</a></td>
             <td>{{ block.issued_at }}</td>

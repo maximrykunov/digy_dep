@@ -414,3 +414,140 @@ async fn transfers_can_be_sorted_by_txid() {
         vec!["0xpending", "0xlater", "0xconfirmed"]
     );
 }
+
+#[tokio::test]
+async fn get_transaction_returns_row_and_transfers() {
+    let pool = pool().await;
+    let tx = db::get_transaction(&pool, TEST_CHAIN, "0xconfirmed")
+        .await
+        .unwrap()
+        .expect("confirmed tx");
+
+    assert_eq!(tx.blockchain_key, TEST_CHAIN);
+    assert_eq!(tx.txid, "0xconfirmed");
+    assert_eq!(tx.block_number, Some(11));
+    assert_eq!(tx.confirmation_status, "confirmed");
+    assert_eq!(tx.execution_status.as_deref(), Some("success"));
+    assert_eq!(tx.raw_data, json!({}));
+
+    let transfers = db::list_transaction_transfers(&pool, tx.id)
+        .await
+        .unwrap();
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(transfers[0].from_address, "0xaaa");
+    assert_eq!(transfers[0].to_address, "0xbbb");
+    assert_eq!(transfers[0].amount, "1.500000000000000000");
+}
+
+#[tokio::test]
+async fn get_transaction_missing_returns_none() {
+    let pool = pool().await;
+    let tx = db::get_transaction(&pool, TEST_CHAIN, "0xmissing")
+        .await
+        .unwrap();
+    assert!(tx.is_none());
+}
+
+async fn address_id(pool: &sqlx::PgPool, address: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM addresses WHERE blockchain_key = $1 AND address = $2")
+        .bind(TEST_CHAIN)
+        .bind(address)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn list_address_transfers_returns_from_and_to_newest_first() {
+    let pool = pool().await;
+    let from_id = address_id(&pool, "0xaaa").await;
+    let to_id = address_id(&pool, "0xbbb").await;
+
+    let from_rows = db::list_address_transfers(&pool, from_id, 50)
+        .await
+        .unwrap();
+    let to_rows = db::list_address_transfers(&pool, to_id, 50).await.unwrap();
+
+    assert_eq!(
+        from_rows
+            .iter()
+            .map(|row| row.txid.as_str())
+            .collect::<Vec<_>>(),
+        vec!["0xlater", "0xconfirmed", "0xpending"]
+    );
+    assert_eq!(
+        to_rows
+            .iter()
+            .map(|row| row.txid.as_str())
+            .collect::<Vec<_>>(),
+        vec!["0xlater", "0xconfirmed", "0xpending"]
+    );
+    assert_eq!(from_rows[0].from_address_id, from_id);
+    assert_eq!(from_rows[0].to_address_id, to_id);
+    assert_eq!(from_rows[0].from_address, "0xaaa");
+    assert_eq!(from_rows[0].to_address, "0xbbb");
+}
+
+#[tokio::test]
+async fn list_address_transfers_hides_orphaned() {
+    let pool = pool().await;
+    let from_id = address_id(&pool, "0xaaa").await;
+    let to_id = address_id(&pool, "0xbbb").await;
+    let block_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM blocks WHERE blockchain_key = $1 AND number = 12",
+    )
+    .bind(TEST_CHAIN)
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    insert_tx_and_transfer(
+        &pool,
+        block_id,
+        12,
+        "0xorphaned",
+        "orphaned",
+        from_id,
+        to_id,
+    )
+    .await;
+
+    let rows = db::list_address_transfers(&pool, from_id, 50)
+        .await
+        .unwrap();
+    assert!(rows.iter().all(|row| row.txid != "0xorphaned"));
+    assert_eq!(rows.len(), 3);
+}
+
+#[tokio::test]
+async fn list_address_transfers_returns_at_most_fifty_latest() {
+    let pool = pool().await;
+    let from_id = address_id(&pool, "0xaaa").await;
+    let to_id = address_id(&pool, "0xbbb").await;
+    let block_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM blocks WHERE blockchain_key = $1 AND number = 12",
+    )
+    .bind(TEST_CHAIN)
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+
+    for index in 0..50 {
+        insert_tx_and_transfer(
+            &pool,
+            block_id,
+            12,
+            &format!("0xextra{index:02}"),
+            "pending",
+            from_id,
+            to_id,
+        )
+        .await;
+    }
+
+    let rows = db::list_address_transfers(&pool, from_id, 50)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 50);
+    assert_eq!(rows[0].txid, "0xextra49");
+    assert!(rows.iter().all(|row| row.txid != "0xpending"));
+}

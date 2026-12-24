@@ -76,6 +76,7 @@ struct BlockView {
 }
 
 struct BlockTxView {
+    blockchain_key: String,
     txid: String,
     issued_at: String,
     confirmation_status: String,
@@ -84,6 +85,8 @@ struct BlockTxView {
 }
 
 struct BlockTransferView {
+    from_address_id: i64,
+    to_address_id: i64,
     from_address: String,
     to_address: String,
     amount: String,
@@ -218,6 +221,8 @@ fn nest_block_transactions(
                 .iter()
                 .filter(|transfer| transfer.txid == tx.txid)
                 .map(|transfer| BlockTransferView {
+                    from_address_id: transfer.from_address_id,
+                    to_address_id: transfer.to_address_id,
                     from_address: transfer.from_address.clone(),
                     to_address: transfer.to_address.clone(),
                     amount: transfer.amount.clone(),
@@ -226,6 +231,7 @@ fn nest_block_transactions(
                 })
                 .collect();
             BlockTxView {
+                blockchain_key: tx.blockchain_key,
                 txid: tx.txid,
                 issued_at: tx.issued_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
                 confirmation_status: tx.confirmation_status,

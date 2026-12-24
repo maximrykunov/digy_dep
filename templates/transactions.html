@@ -48,8 +48,8 @@
       <tbody>
         {% for tx in transactions %}
           <tr>
-            <td><a href="/transactions?chain={{ tx.blockchain_key }}">{{ tx.blockchain_key }}</a></td>
-            <td>{{ tx.txid }}</td>
+            <td>{{ tx.blockchain_key }}</td>
+            <td><a href="/transactions/{{ tx.blockchain_key }}/{{ tx.txid }}">{{ tx.txid }}</a></td>
             <td>
               {% if !tx.block_number.is_empty() %}
                 <a href="/blocks/{{ tx.blockchain_key }}/{{ tx.block_number }}">{{ tx.block_number }}</a>

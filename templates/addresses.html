@@ -56,8 +56,8 @@
         {% for row in addresses %}
           <tr>
             <td>{{ row.id }}</td>
-            <td><a href="/addresses?blockchain_key={{ row.blockchain_key }}">{{ row.blockchain_key }}</a></td>
-            <td>{{ row.address }}</td>
+            <td>{{ row.blockchain_key }}</td>
+            <td><a href="/addresses/{{ row.id }}">{{ row.address }}</a></td>
             <td>{{ row.address_type }}</td>
             <td>{{ row.status }}</td>
             <td>

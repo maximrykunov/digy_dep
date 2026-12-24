@@ -49,10 +49,10 @@
       <tbody>
         {% for transfer in transfers %}
           <tr>
-            <td><a href="/transfers?chain={{ transfer.blockchain_key }}">{{ transfer.blockchain_key }}</a></td>
-            <td>{{ transfer.txid }}</td>
-            <td>{{ transfer.from_address }}</td>
-            <td>{{ transfer.to_address }}</td>
+            <td>{{ transfer.blockchain_key }}</td>
+            <td><a href="/transactions/{{ transfer.blockchain_key }}/{{ transfer.txid }}">{{ transfer.txid }}</a></td>
+            <td><a href="/addresses/{{ transfer.from_address_id }}">{{ transfer.from_address }}</a></td>
+            <td><a href="/addresses/{{ transfer.to_address_id }}">{{ transfer.to_address }}</a></td>
             <td>{{ transfer.amount }}</td>
             <td>{{ transfer.asset_blockchain_key }}</td>
             <td>{{ transfer.confirmation_status }}</td>

@@ -2,12 +2,12 @@ use askama::Template;
 use axum::Router;
 use axum::extract::{Form, Path, Query, State};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::policy::{Action, CurrentUser, Nav};
-use digy_dep::db::{self, Address, Blockchain};
+use digy_dep::db::{self, Address, Blockchain, TransferRow};
 
 use super::sort::{
     SortCol, finish_href, next_dir, normalize_dir, normalize_sort, push_param, sort_mark,
@@ -34,7 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/addresses", get(index))
         .route("/addresses/new", get(new_form).post(create))
         .route("/addresses/{id}/edit", get(edit_form))
-        .route("/addresses/{id}", post(update))
+        .route("/addresses/{id}", get(show).post(update))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -89,6 +89,38 @@ struct AddressView {
     status: String,
     blockchain_processing_enabled: bool,
     comment: String,
+}
+
+#[derive(Template)]
+#[template(path = "address.html")]
+struct AddressTemplate {
+    nav: Nav,
+    address: AddressDetailView,
+    transfers: Vec<AddressTransferView>,
+}
+
+struct AddressDetailView {
+    id: i64,
+    blockchain_key: String,
+    address: String,
+    address_type: String,
+    status: String,
+    blockchain_processing_enabled: bool,
+    comment: String,
+    cluster_id: String,
+    metadata: String,
+}
+
+struct AddressTransferView {
+    blockchain_key: String,
+    txid: String,
+    from_address_id: i64,
+    to_address_id: i64,
+    from_address: String,
+    to_address: String,
+    amount: String,
+    asset_blockchain_key: String,
+    confirmation_status: String,
 }
 
 struct FormData {
@@ -236,6 +268,24 @@ async fn index(
             "asc",
         ),
         addresses,
+    })
+}
+
+async fn show(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    AuthUser(user): AuthUser,
+) -> Result<Html<String>, AppError> {
+    require(&user, Action::ViewAddresses)?;
+    let row = found(db::get_address(&state.pool, id).await).await?;
+    let transfers = db::list_address_transfers(&state.pool, row.id, PAGE_SIZE).await?;
+    render(AddressTemplate {
+        nav: Nav::new(&user, "addresses"),
+        address: AddressDetailView::from(row),
+        transfers: transfers
+            .into_iter()
+            .map(AddressTransferView::from)
+            .collect(),
     })
 }
 
@@ -505,6 +555,42 @@ impl From<Address> for AddressView {
             status: row.status,
             blockchain_processing_enabled: row.blockchain_processing_enabled,
             comment: row.comment.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<Address> for AddressDetailView {
+    fn from(row: Address) -> Self {
+        Self {
+            id: row.id,
+            blockchain_key: row.blockchain_key,
+            address: row.address,
+            address_type: row.address_type,
+            status: row.status,
+            blockchain_processing_enabled: row.blockchain_processing_enabled,
+            comment: row.comment.unwrap_or_default(),
+            cluster_id: row
+                .cluster_id
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            metadata: serde_json::to_string_pretty(&row.metadata)
+                .unwrap_or_else(|_| row.metadata.to_string()),
+        }
+    }
+}
+
+impl From<TransferRow> for AddressTransferView {
+    fn from(row: TransferRow) -> Self {
+        Self {
+            blockchain_key: row.blockchain_key,
+            txid: row.txid,
+            from_address_id: row.from_address_id,
+            to_address_id: row.to_address_id,
+            from_address: row.from_address,
+            to_address: row.to_address,
+            amount: row.amount,
+            asset_blockchain_key: row.asset_blockchain_key,
+            confirmation_status: row.confirmation_status,
         }
     }
 }

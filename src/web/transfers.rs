@@ -59,6 +59,8 @@ struct TransfersTemplate {
 struct TransferView {
     blockchain_key: String,
     txid: String,
+    from_address_id: i64,
+    to_address_id: i64,
     from_address: String,
     to_address: String,
     amount: String,
@@ -237,6 +239,8 @@ impl From<TransferRow> for TransferView {
         Self {
             blockchain_key: row.blockchain_key,
             txid: row.txid,
+            from_address_id: row.from_address_id,
+            to_address_id: row.to_address_id,
             from_address: row.from_address,
             to_address: row.to_address,
             amount: row.amount,
