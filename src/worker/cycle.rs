@@ -85,7 +85,19 @@ where
     let mut failed = false;
     for block in pending {
         match client.block_by_number(block.number).await {
-            Ok(header) if header.hash == block.block_hash => {}
+            Ok(header) if header.hash == block.block_hash && block.transactions_scanned => {}
+            Ok(header) if header.hash == block.block_hash => {
+                match client.full_block_by_number(block.number).await {
+                    Ok(full) => save_full_block(pool, chain, &full).await?,
+                    Err(error) => {
+                        failed = true;
+                        eprintln!(
+                            "{}: не удалось прочитать блок {}: {error:#}",
+                            chain.key, block.number
+                        );
+                    }
+                }
+            }
             Ok(_) => match client.full_block_by_number(block.number).await {
                 Ok(full) => save_full_block(pool, chain, &full).await?,
                 Err(error) => {

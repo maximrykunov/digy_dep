@@ -6,15 +6,15 @@ use axum::routing::get;
 use serde::Deserialize;
 
 use crate::policy::{Action, Nav};
-use digy_dep::db::{self, Block, BlockDetail, Blockchain, TransactionRow, TransferRow};
+use digy_dep::db::{self, BlockDetail, BlockPage, Blockchain, TransactionRow, TransferRow};
 use digy_dep::shorten_middle;
 
+use super::list::{PAGE_SIZE, last_page, nonempty, normalize_page, page_offset};
 use super::sort::{
     SortCol, finish_href, next_dir, normalize_dir, normalize_sort, push_param, sort_mark,
 };
+use super::views::TransferView;
 use super::{AppError, AppState, AuthUser, found, render, require};
-
-const PAGE_SIZE: i64 = 50;
 const STATUSES: [&str; 3] = ["pending", "confirmed", "orphaned"];
 const SORTS: [&str; 5] = ["chain", "number", "hash", "time", "status"];
 const DEFAULT_SORT: &str = "time";
@@ -81,17 +81,7 @@ struct BlockTxView {
     issued_at: String,
     confirmation_status: String,
     execution_status: String,
-    transfers: Vec<BlockTransferView>,
-}
-
-struct BlockTransferView {
-    from_address_id: i64,
-    to_address_id: i64,
-    from_address: String,
-    to_address: String,
-    amount: String,
-    asset_blockchain_key: String,
-    confirmation_status: String,
+    transfers: Vec<TransferView>,
 }
 
 struct BlockDetailView {
@@ -117,7 +107,7 @@ async fn index(
     let dir = normalize_dir(query.dir.as_deref(), DEFAULT_DIR);
     let found_count = db::count_blocks(&state.pool, chain.as_deref(), status.as_deref()).await?;
     let page = normalize_page(query.page.as_deref(), found_count);
-    let offset = (page - 1) * PAGE_SIZE;
+    let offset = page_offset(page);
     let blocks = db::list_blocks_page(
         &state.pool,
         chain.as_deref(),
@@ -220,15 +210,7 @@ fn nest_block_transactions(
             let nested = transfers
                 .iter()
                 .filter(|transfer| transfer.txid == tx.txid)
-                .map(|transfer| BlockTransferView {
-                    from_address_id: transfer.from_address_id,
-                    to_address_id: transfer.to_address_id,
-                    from_address: transfer.from_address.clone(),
-                    to_address: transfer.to_address.clone(),
-                    amount: transfer.amount.clone(),
-                    asset_blockchain_key: transfer.asset_blockchain_key.clone(),
-                    confirmation_status: transfer.confirmation_status.clone(),
-                })
+                .map(|transfer| TransferView::from(transfer.clone()))
                 .collect();
             BlockTxView {
                 blockchain_key: tx.blockchain_key,
@@ -240,31 +222,6 @@ fn nest_block_transactions(
             }
         })
         .collect()
-}
-
-fn nonempty(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
-}
-
-fn last_page(total: i64) -> i64 {
-    if total <= 0 {
-        1
-    } else {
-        (total + PAGE_SIZE - 1) / PAGE_SIZE
-    }
-}
-
-fn normalize_page(raw: Option<&str>, total: i64) -> i64 {
-    let last = last_page(total);
-    let parsed = raw.and_then(|value| value.parse::<i64>().ok()).unwrap_or(1);
-    parsed.clamp(1, last)
 }
 
 fn blocks_href(
@@ -302,8 +259,8 @@ fn blocks_sort_col(
     }
 }
 
-impl From<Block> for BlockView {
-    fn from(block: Block) -> Self {
+impl From<BlockPage> for BlockView {
+    fn from(block: BlockPage) -> Self {
         Self {
             blockchain_key: block.blockchain_key,
             number: block.number,

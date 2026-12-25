@@ -1,0 +1,2 @@
+ALTER TABLE blocks
+    ADD COLUMN transactions_scanned BOOLEAN NOT NULL DEFAULT FALSE;

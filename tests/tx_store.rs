@@ -1,89 +1,16 @@
-use std::ops::Deref;
+mod common;
 
 use chrono::{TimeZone, Utc};
 use digy_dep::chain::{ChainBlock, ChainBlockFull, ChainLog, ChainTx};
 use digy_dep::db;
 use digy_dep::processing;
 use serde_json::json;
-use sqlx::postgres::PgPoolOptions;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::Mutex;
+
+use common::TestPool;
 
 const TEST_CHAIN: &str = "tx_store";
 static TX_STORE_LOCK: Mutex<()> = Mutex::const_new(());
-
-struct TestPool {
-    pool: sqlx::PgPool,
-    url: String,
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl Deref for TestPool {
-    type Target = sqlx::PgPool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pool
-    }
-}
-
-impl Drop for TestPool {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime for tx_store cleanup");
-            runtime.block_on(async move {
-                let pool = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect(&url)
-                    .await
-                    .expect("connect for tx_store cleanup");
-                cleanup_chain(&pool).await;
-            });
-        })
-        .join();
-    }
-}
-
-async fn cleanup_chain(pool: &sqlx::PgPool) {
-    let _ = sqlx::query(
-        "DELETE FROM transfers WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = $1
-         )",
-    )
-    .bind(TEST_CHAIN)
-    .execute(pool)
-    .await;
-    let _ = sqlx::query(
-        "DELETE FROM address_transactions WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = $1
-         )",
-    )
-    .bind(TEST_CHAIN)
-    .execute(pool)
-    .await;
-    let _ = sqlx::query("DELETE FROM transactions WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM blocks WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM addresses WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM asset_blockchains WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM blockchains WHERE key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-}
 
 fn header(number: i64, hash: &str) -> ChainBlock {
     ChainBlock {
@@ -95,26 +22,17 @@ fn header(number: i64, hash: &str) -> ChainBlock {
 }
 
 async fn pool() -> TestPool {
-    let guard = TX_STORE_LOCK.lock().await;
-    dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-    cleanup_chain(&pool).await;
+    let pool = TestPool::open(TEST_CHAIN, &TX_STORE_LOCK).await;
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
          ) VALUES ($1, 'Tx Store', 'http://example', 'ethereum', 12, FALSE, 12)",
     )
     .bind(TEST_CHAIN)
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
-    TestPool {
-        pool,
-        url,
-        _guard: guard,
-    }
+    pool
 }
 
 #[tokio::test]
@@ -474,4 +392,95 @@ async fn повторный_разбор_не_дублирует_строки() 
     .unwrap();
     assert_eq!(tx_count, 1);
     assert_eq!(transfer_count, 1);
+}
+
+#[tokio::test]
+async fn failed_save_rolls_back_the_whole_block() {
+    let pool = pool().await;
+    seed_processing(&pool, true).await;
+    let block_id = db::upsert_pending_block(&pool, TEST_CHAIN, &header(10, "h10"))
+        .await
+        .unwrap();
+    let chain = db::get_blockchain(&pool, TEST_CHAIN)
+        .await
+        .unwrap()
+        .unwrap();
+
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION tx_store_fail_txid() RETURNS trigger AS $$
+         BEGIN
+           IF NEW.txid = '0xfail' THEN
+             RAISE EXCEPTION 'учебный отказ записи';
+           END IF;
+           RETURN NEW;
+         END;
+         $$ LANGUAGE plpgsql",
+    )
+    .execute(&*pool)
+    .await
+    .unwrap();
+    sqlx::query("DROP TRIGGER IF EXISTS tx_store_fail_txid ON transactions")
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER tx_store_fail_txid
+         BEFORE INSERT ON transactions
+         FOR EACH ROW EXECUTE FUNCTION tx_store_fail_txid()",
+    )
+    .execute(&*pool)
+    .await
+    .unwrap();
+
+    let mut full = native_full("success");
+    full.transactions.push(ChainTx {
+        txid: "0xfail".to_string(),
+        from: Some(FROM.to_string()),
+        to: Some(WATCH.to_string()),
+        value: "1000000000000000000".to_string(),
+        execution_status: Some("success".to_string()),
+        fee_raw: Some("21000".to_string()),
+        logs: vec![],
+        raw_data: json!({"hash": "0xfail"}),
+    });
+
+    let result = processing::process_block(&pool, &chain, block_id, &full).await;
+
+    sqlx::query("DROP TRIGGER IF EXISTS tx_store_fail_txid ON transactions")
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION IF EXISTS tx_store_fail_txid()")
+        .execute(&*pool)
+        .await
+        .ok();
+
+    assert!(result.is_err(), "разбор должен упасть на второй транзакции");
+
+    let tx_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM transactions WHERE blockchain_key = $1")
+            .bind(TEST_CHAIN)
+            .fetch_one(&*pool)
+            .await
+            .unwrap();
+    let transfer_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM transfers t
+         JOIN transactions tx ON tx.id = t.transaction_id
+         WHERE tx.blockchain_key = $1",
+    )
+    .bind(TEST_CHAIN)
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    let scanned: bool = sqlx::query_scalar(
+        "SELECT transactions_scanned FROM blocks WHERE id = $1",
+    )
+    .bind(block_id)
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+
+    assert_eq!(tx_count, 0, "частично сохранённые транзакции должны откатиться");
+    assert_eq!(transfer_count, 0);
+    assert!(!scanned, "неудачный разбор не должен помечать блок разобранным");
 }

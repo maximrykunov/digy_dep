@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use sqlx::PgPool;
+use sqlx::PgConnection;
 
 use crate::chain::{ChainBlockFull, normalize_address};
 use crate::db::{self, Blockchain};
@@ -9,14 +9,14 @@ use crate::db::{self, Blockchain};
 use super::scan::RelevantTx;
 
 pub async fn save_relevant(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     chain: &Blockchain,
     block_id: i64,
     block: &ChainBlockFull,
     transactions: &[RelevantTx],
     address_ids: &HashMap<String, i64>,
 ) -> Result<()> {
-    let native_asset = db::native_asset_key(pool, &chain.key).await?;
+    let native_asset = db::native_asset_key(conn, &chain.key).await?;
 
     for tx in transactions {
         let fee_amount = tx
@@ -25,7 +25,7 @@ pub async fn save_relevant(
             .zip(native_asset.as_ref())
             .map(|(raw, _)| raw_fee_amount(raw, chain));
         let transaction_id = db::insert_transaction(
-            pool,
+            conn,
             &chain.key,
             block_id,
             &tx.txid,
@@ -43,7 +43,7 @@ pub async fn save_relevant(
             let address_id = *address_ids
                 .get(&normalized)
                 .with_context(|| format!("нет address_id для {normalized}"))?;
-            db::insert_address_transaction(pool, address_id, transaction_id, *role).await?;
+            db::insert_address_transaction(conn, address_id, transaction_id, *role).await?;
         }
 
         if tx.execution_status.as_deref() == Some("failure") {
@@ -60,7 +60,7 @@ pub async fn save_relevant(
                 .get(&to)
                 .with_context(|| format!("нет to address_id для {to}"))?;
             db::insert_transfer(
-                pool,
+                conn,
                 transaction_id,
                 from_id,
                 to_id,

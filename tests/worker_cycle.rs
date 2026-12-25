@@ -1,4 +1,5 @@
-use std::ops::Deref;
+mod common;
+
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -8,79 +9,11 @@ use digy_dep::worker::cycle::run_cycle;
 use digy_dep::worker::fake::FakeClient;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::Mutex;
+
+use common::TestPool;
 
 static WORKER_TEST_LOCK: Mutex<()> = Mutex::const_new(());
-
-struct TestPool {
-    pool: sqlx::PgPool,
-    url: String,
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl Deref for TestPool {
-    type Target = sqlx::PgPool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pool
-    }
-}
-
-impl Drop for TestPool {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime for worker_cycle cleanup");
-            runtime.block_on(async move {
-                let pool = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect(&url)
-                    .await
-                    .expect("connect for worker_cycle cleanup");
-                sqlx::query(
-                    "DELETE FROM transfers WHERE transaction_id IN (
-                         SELECT id FROM transactions WHERE blockchain_key = 'worker_cycle'
-                     )",
-                )
-                .execute(&pool)
-                .await
-                .ok();
-                sqlx::query(
-                    "DELETE FROM address_transactions WHERE transaction_id IN (
-                         SELECT id FROM transactions WHERE blockchain_key = 'worker_cycle'
-                     )",
-                )
-                .execute(&pool)
-                .await
-                .ok();
-                sqlx::query("DELETE FROM transactions WHERE blockchain_key = 'worker_cycle'")
-                    .execute(&pool)
-                    .await
-                    .ok();
-                sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_cycle'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete worker_cycle blocks");
-                sqlx::query("DELETE FROM addresses WHERE blockchain_key = 'worker_cycle'")
-                    .execute(&pool)
-                    .await
-                    .ok();
-                sqlx::query("DELETE FROM asset_blockchains WHERE blockchain_key = 'worker_cycle'")
-                    .execute(&pool)
-                    .await
-                    .ok();
-                sqlx::query("DELETE FROM blockchains WHERE key = 'worker_cycle'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete worker_cycle chain");
-            });
-        })
-        .join();
-    }
-}
 
 fn header(number: i64, hash: &str) -> ChainBlock {
     ChainBlock {
@@ -92,11 +25,7 @@ fn header(number: i64, hash: &str) -> ChainBlock {
 }
 
 async fn pool() -> TestPool {
-    let guard = WORKER_TEST_LOCK.lock().await;
-    dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let pool = TestPool::open("worker_cycle", &WORKER_TEST_LOCK).await;
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -105,46 +34,10 @@ async fn pool() -> TestPool {
          SET processed_height = 0, confirmed_height = 0, node_height = 0,
              min_confirmations = 12, enabled = FALSE",
     )
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
-    sqlx::query(
-        "DELETE FROM transfers WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = 'worker_cycle'
-         )",
-    )
-    .execute(&pool)
-    .await
-    .ok();
-    sqlx::query(
-        "DELETE FROM address_transactions WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = 'worker_cycle'
-         )",
-    )
-    .execute(&pool)
-    .await
-    .ok();
-    sqlx::query("DELETE FROM transactions WHERE blockchain_key = 'worker_cycle'")
-        .execute(&pool)
-        .await
-        .ok();
-    sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_cycle'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM addresses WHERE blockchain_key = 'worker_cycle'")
-        .execute(&pool)
-        .await
-        .ok();
-    sqlx::query("DELETE FROM asset_blockchains WHERE blockchain_key = 'worker_cycle'")
-        .execute(&pool)
-        .await
-        .ok();
-    TestPool {
-        pool,
-        url,
-        _guard: guard,
-    }
+    pool
 }
 
 #[tokio::test]
@@ -550,5 +443,32 @@ async fn unchanged_pending_block_is_not_fetched_in_full_again() {
         client.full_block_calls(),
         0,
         "повторный цикл не должен заново читать полный pending-блок с тем же хешем"
+    );
+}
+
+#[tokio::test]
+async fn saved_header_without_scan_is_parsed_on_next_cycle() {
+    let pool = pool().await;
+    seed_watch(&pool).await;
+    db::upsert_pending_block(&pool, "worker_cycle", &header(110, "tip"))
+        .await
+        .unwrap();
+
+    let client = Arc::new(FakeClient::new(header(110, "tip")));
+    client.insert_full(full_with_deposit(110, "tip", "0xretry"));
+
+    run_cycle(&pool, "worker_cycle", client)
+        .await
+        .unwrap();
+
+    let tx_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM transactions WHERE blockchain_key = 'worker_cycle' AND txid = '0xretry'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        tx_count, 1,
+        "сохранённый заголовок без разбора должен быть разобран на следующем цикле"
     );
 }

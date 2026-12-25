@@ -1,88 +1,15 @@
-use std::ops::Deref;
+mod common;
 
 use chrono::{TimeZone, Utc};
 use digy_dep::chain::ChainBlock;
 use digy_dep::db;
 use serde_json::json;
-use sqlx::postgres::PgPoolOptions;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::Mutex;
+
+use common::TestPool;
 
 const TEST_CHAIN: &str = "ledger_admin";
 static LEDGER_TEST_LOCK: Mutex<()> = Mutex::const_new(());
-
-struct TestPool {
-    pool: sqlx::PgPool,
-    url: String,
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl Deref for TestPool {
-    type Target = sqlx::PgPool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pool
-    }
-}
-
-impl Drop for TestPool {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime for ledger_admin cleanup");
-            runtime.block_on(async move {
-                let pool = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect(&url)
-                    .await
-                    .expect("connect for ledger_admin cleanup");
-                cleanup_chain(&pool).await;
-            });
-        })
-        .join();
-    }
-}
-
-async fn cleanup_chain(pool: &sqlx::PgPool) {
-    let _ = sqlx::query(
-        "DELETE FROM transfers WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = $1
-         )",
-    )
-    .bind(TEST_CHAIN)
-    .execute(pool)
-    .await;
-    let _ = sqlx::query(
-        "DELETE FROM address_transactions WHERE transaction_id IN (
-             SELECT id FROM transactions WHERE blockchain_key = $1
-         )",
-    )
-    .bind(TEST_CHAIN)
-    .execute(pool)
-    .await;
-    let _ = sqlx::query("DELETE FROM transactions WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM blocks WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM addresses WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM asset_blockchains WHERE blockchain_key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-    let _ = sqlx::query("DELETE FROM blockchains WHERE key = $1")
-        .bind(TEST_CHAIN)
-        .execute(pool)
-        .await;
-}
 
 fn header(number: i64, hash: &str) -> ChainBlock {
     ChainBlock {
@@ -94,19 +21,14 @@ fn header(number: i64, hash: &str) -> ChainBlock {
 }
 
 async fn pool() -> TestPool {
-    let guard = LEDGER_TEST_LOCK.lock().await;
-    dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-    cleanup_chain(&pool).await;
+    let pool = TestPool::open(TEST_CHAIN, &LEDGER_TEST_LOCK).await;
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
          ) VALUES ($1, 'Ledger Admin', 'http://example', 'ethereum', 12, FALSE, 12)",
     )
     .bind(TEST_CHAIN)
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
     sqlx::query(
@@ -114,7 +36,7 @@ async fn pool() -> TestPool {
          VALUES ('ledger_eth', 'ETH', 'ETH', 'ETH', 8)
          ON CONFLICT (key) DO NOTHING",
     )
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
     sqlx::query(
@@ -123,12 +45,12 @@ async fn pool() -> TestPool {
          ) VALUES ('eth_ledger_admin', 'ledger_eth', $1, TRUE, 18, TRUE)",
     )
     .bind(TEST_CHAIN)
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
 
     let from_id = db::create_address(
-        &pool,
+        &*pool,
         TEST_CHAIN,
         "0xaaa",
         "external",
@@ -141,7 +63,7 @@ async fn pool() -> TestPool {
     .await
     .unwrap();
     let to_id = db::create_address(
-        &pool,
+        &*pool,
         TEST_CHAIN,
         "0xbbb",
         "deposit",
@@ -154,21 +76,21 @@ async fn pool() -> TestPool {
     .await
     .unwrap();
 
-    let pending_block = db::upsert_pending_block(&pool, TEST_CHAIN, &header(10, "h10"))
+    let pending_block = db::upsert_pending_block(&*pool, TEST_CHAIN, &header(10, "h10"))
         .await
         .unwrap();
-    let confirmed_block = db::upsert_pending_block(&pool, TEST_CHAIN, &header(11, "h11"))
+    let confirmed_block = db::upsert_pending_block(&*pool, TEST_CHAIN, &header(11, "h11"))
         .await
         .unwrap();
-    db::confirm_blocks_up_to(&pool, TEST_CHAIN, 11)
+    db::confirm_blocks_up_to(&*pool, TEST_CHAIN, 11)
         .await
         .unwrap();
-    let later_block = db::upsert_pending_block(&pool, TEST_CHAIN, &header(12, "h12"))
+    let later_block = db::upsert_pending_block(&*pool, TEST_CHAIN, &header(12, "h12"))
         .await
         .unwrap();
 
     insert_tx_and_transfer(
-        &pool,
+        &*pool,
         pending_block,
         10,
         "0xpending",
@@ -178,7 +100,7 @@ async fn pool() -> TestPool {
     )
     .await;
     insert_tx_and_transfer(
-        &pool,
+        &*pool,
         confirmed_block,
         11,
         "0xconfirmed",
@@ -187,13 +109,9 @@ async fn pool() -> TestPool {
         to_id,
     )
     .await;
-    insert_tx_and_transfer(&pool, later_block, 12, "0xlater", "pending", from_id, to_id).await;
+    insert_tx_and_transfer(&*pool, later_block, 12, "0xlater", "pending", from_id, to_id).await;
 
-    TestPool {
-        pool,
-        url,
-        _guard: guard,
-    }
+    pool
 }
 
 async fn insert_tx_and_transfer(
@@ -239,8 +157,8 @@ async fn insert_tx_and_transfer(
 #[tokio::test]
 async fn transactions_page_returns_count_and_at_most_fifty_rows() {
     let pool = pool().await;
-    let total = db::count_transactions(&pool, None, None).await.unwrap();
-    let page = db::list_transactions_page(&pool, None, None, None, None, 50, 0)
+    let total = db::count_transactions(&*pool, None, None).await.unwrap();
+    let page = db::list_transactions_page(&*pool, None, None, None, None, 50, 0)
         .await
         .unwrap();
 
@@ -253,10 +171,10 @@ async fn transactions_page_returns_count_and_at_most_fifty_rows() {
 async fn transaction_filters_narrow_list_and_count() {
     let pool = pool().await;
 
-    let chain_total = db::count_transactions(&pool, Some(TEST_CHAIN), None)
+    let chain_total = db::count_transactions(&*pool, Some(TEST_CHAIN), None)
         .await
         .unwrap();
-    let chain_page = db::list_transactions_page(&pool, Some(TEST_CHAIN), None, None, None, 50, 0)
+    let chain_page = db::list_transactions_page(&*pool, Some(TEST_CHAIN), None, None, None, 50, 0)
         .await
         .unwrap();
     assert_eq!(chain_total, 3);
@@ -267,11 +185,11 @@ async fn transaction_filters_narrow_list_and_count() {
             .all(|row| row.blockchain_key == TEST_CHAIN)
     );
 
-    let confirmed_total = db::count_transactions(&pool, Some(TEST_CHAIN), Some("confirmed"))
+    let confirmed_total = db::count_transactions(&*pool, Some(TEST_CHAIN), Some("confirmed"))
         .await
         .unwrap();
     let confirmed_page = db::list_transactions_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         Some("confirmed"),
         None,
@@ -285,7 +203,7 @@ async fn transaction_filters_narrow_list_and_count() {
     assert_eq!(confirmed_page.len(), 1);
     assert_eq!(confirmed_page[0].txid, "0xconfirmed");
 
-    let unknown_total = db::count_transactions(&pool, Some("missing_chain"), Some("pending"))
+    let unknown_total = db::count_transactions(&*pool, Some("missing_chain"), Some("pending"))
         .await
         .unwrap();
     assert_eq!(unknown_total, 0);
@@ -294,8 +212,8 @@ async fn transaction_filters_narrow_list_and_count() {
 #[tokio::test]
 async fn transfers_page_returns_count_and_at_most_fifty_rows() {
     let pool = pool().await;
-    let total = db::count_transfers(&pool, None, None).await.unwrap();
-    let page = db::list_transfers_page(&pool, None, None, None, None, 50, 0)
+    let total = db::count_transfers(&*pool, None, None).await.unwrap();
+    let page = db::list_transfers_page(&*pool, None, None, None, None, 50, 0)
         .await
         .unwrap();
 
@@ -308,10 +226,10 @@ async fn transfers_page_returns_count_and_at_most_fifty_rows() {
 async fn transfer_filters_narrow_list_and_count() {
     let pool = pool().await;
 
-    let chain_total = db::count_transfers(&pool, Some(TEST_CHAIN), None)
+    let chain_total = db::count_transfers(&*pool, Some(TEST_CHAIN), None)
         .await
         .unwrap();
-    let chain_page = db::list_transfers_page(&pool, Some(TEST_CHAIN), None, None, None, 50, 0)
+    let chain_page = db::list_transfers_page(&*pool, Some(TEST_CHAIN), None, None, None, 50, 0)
         .await
         .unwrap();
     assert_eq!(chain_total, 3);
@@ -322,11 +240,11 @@ async fn transfer_filters_narrow_list_and_count() {
             .all(|row| row.blockchain_key == TEST_CHAIN)
     );
 
-    let pending_total = db::count_transfers(&pool, Some(TEST_CHAIN), Some("pending"))
+    let pending_total = db::count_transfers(&*pool, Some(TEST_CHAIN), Some("pending"))
         .await
         .unwrap();
     let pending_page =
-        db::list_transfers_page(&pool, Some(TEST_CHAIN), Some("pending"), None, None, 50, 0)
+        db::list_transfers_page(&*pool, Some(TEST_CHAIN), Some("pending"), None, None, 50, 0)
             .await
             .unwrap();
     assert_eq!(pending_total, 2);
@@ -337,7 +255,7 @@ async fn transfer_filters_narrow_list_and_count() {
             .all(|row| row.confirmation_status == "pending")
     );
 
-    let unknown_total = db::count_transfers(&pool, Some("missing_chain"), Some("pending"))
+    let unknown_total = db::count_transfers(&*pool, Some("missing_chain"), Some("pending"))
         .await
         .unwrap();
     assert_eq!(unknown_total, 0);
@@ -347,7 +265,7 @@ async fn transfer_filters_narrow_list_and_count() {
 async fn transactions_can_be_sorted_by_txid() {
     let pool = pool().await;
     let asc = db::list_transactions_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("txid"),
@@ -358,7 +276,7 @@ async fn transactions_can_be_sorted_by_txid() {
     .await
     .unwrap();
     let desc = db::list_transactions_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("txid"),
@@ -383,7 +301,7 @@ async fn transactions_can_be_sorted_by_txid() {
 async fn transfers_can_be_sorted_by_txid() {
     let pool = pool().await;
     let asc = db::list_transfers_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("txid"),
@@ -394,7 +312,7 @@ async fn transfers_can_be_sorted_by_txid() {
     .await
     .unwrap();
     let desc = db::list_transfers_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("txid"),
@@ -418,7 +336,7 @@ async fn transfers_can_be_sorted_by_txid() {
 #[tokio::test]
 async fn get_transaction_returns_row_and_transfers() {
     let pool = pool().await;
-    let tx = db::get_transaction(&pool, TEST_CHAIN, "0xconfirmed")
+    let tx = db::get_transaction(&*pool, TEST_CHAIN, "0xconfirmed")
         .await
         .unwrap()
         .expect("confirmed tx");
@@ -430,7 +348,7 @@ async fn get_transaction_returns_row_and_transfers() {
     assert_eq!(tx.execution_status.as_deref(), Some("success"));
     assert_eq!(tx.raw_data, json!({}));
 
-    let transfers = db::list_transaction_transfers(&pool, tx.id)
+    let transfers = db::list_transaction_transfers(&*pool, tx.id)
         .await
         .unwrap();
     assert_eq!(transfers.len(), 1);
@@ -442,7 +360,7 @@ async fn get_transaction_returns_row_and_transfers() {
 #[tokio::test]
 async fn get_transaction_missing_returns_none() {
     let pool = pool().await;
-    let tx = db::get_transaction(&pool, TEST_CHAIN, "0xmissing")
+    let tx = db::get_transaction(&*pool, TEST_CHAIN, "0xmissing")
         .await
         .unwrap();
     assert!(tx.is_none());
@@ -460,13 +378,13 @@ async fn address_id(pool: &sqlx::PgPool, address: &str) -> i64 {
 #[tokio::test]
 async fn list_address_transfers_returns_from_and_to_newest_first() {
     let pool = pool().await;
-    let from_id = address_id(&pool, "0xaaa").await;
-    let to_id = address_id(&pool, "0xbbb").await;
+    let from_id = address_id(&*pool, "0xaaa").await;
+    let to_id = address_id(&*pool, "0xbbb").await;
 
-    let from_rows = db::list_address_transfers(&pool, from_id, 50)
+    let from_rows = db::list_address_transfers(&*pool, from_id, 50)
         .await
         .unwrap();
-    let to_rows = db::list_address_transfers(&pool, to_id, 50).await.unwrap();
+    let to_rows = db::list_address_transfers(&*pool, to_id, 50).await.unwrap();
 
     assert_eq!(
         from_rows
@@ -491,8 +409,8 @@ async fn list_address_transfers_returns_from_and_to_newest_first() {
 #[tokio::test]
 async fn list_address_transfers_hides_orphaned() {
     let pool = pool().await;
-    let from_id = address_id(&pool, "0xaaa").await;
-    let to_id = address_id(&pool, "0xbbb").await;
+    let from_id = address_id(&*pool, "0xaaa").await;
+    let to_id = address_id(&*pool, "0xbbb").await;
     let block_id: i64 = sqlx::query_scalar(
         "SELECT id FROM blocks WHERE blockchain_key = $1 AND number = 12",
     )
@@ -501,7 +419,7 @@ async fn list_address_transfers_hides_orphaned() {
     .await
     .unwrap();
     insert_tx_and_transfer(
-        &pool,
+        &*pool,
         block_id,
         12,
         "0xorphaned",
@@ -511,7 +429,7 @@ async fn list_address_transfers_hides_orphaned() {
     )
     .await;
 
-    let rows = db::list_address_transfers(&pool, from_id, 50)
+    let rows = db::list_address_transfers(&*pool, from_id, 50)
         .await
         .unwrap();
     assert!(rows.iter().all(|row| row.txid != "0xorphaned"));
@@ -521,8 +439,8 @@ async fn list_address_transfers_hides_orphaned() {
 #[tokio::test]
 async fn list_address_transfers_returns_at_most_fifty_latest() {
     let pool = pool().await;
-    let from_id = address_id(&pool, "0xaaa").await;
-    let to_id = address_id(&pool, "0xbbb").await;
+    let from_id = address_id(&*pool, "0xaaa").await;
+    let to_id = address_id(&*pool, "0xbbb").await;
     let block_id: i64 = sqlx::query_scalar(
         "SELECT id FROM blocks WHERE blockchain_key = $1 AND number = 12",
     )
@@ -533,7 +451,7 @@ async fn list_address_transfers_returns_at_most_fifty_latest() {
 
     for index in 0..50 {
         insert_tx_and_transfer(
-            &pool,
+            &*pool,
             block_id,
             12,
             &format!("0xextra{index:02}"),
@@ -544,7 +462,7 @@ async fn list_address_transfers_returns_at_most_fifty_latest() {
         .await;
     }
 
-    let rows = db::list_address_transfers(&pool, from_id, 50)
+    let rows = db::list_address_transfers(&*pool, from_id, 50)
         .await
         .unwrap();
     assert_eq!(rows.len(), 50);

@@ -1,56 +1,15 @@
-use std::ops::Deref;
+mod common;
 
 use chrono::{TimeZone, Utc};
 use digy_dep::chain::ChainBlock;
 use digy_dep::db;
 use serde_json::json;
-use sqlx::postgres::PgPoolOptions;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::Mutex;
+
+use common::TestPool;
 
 const TEST_CHAIN: &str = "blocks_admin";
 static BLOCKS_TEST_LOCK: Mutex<()> = Mutex::const_new(());
-
-struct TestPool {
-    pool: sqlx::PgPool,
-    url: String,
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl Deref for TestPool {
-    type Target = sqlx::PgPool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pool
-    }
-}
-
-impl Drop for TestPool {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime for blocks_admin cleanup");
-            runtime.block_on(async move {
-                let pool = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect(&url)
-                    .await
-                    .expect("connect for blocks_admin cleanup");
-                sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'blocks_admin'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete blocks_admin blocks");
-                sqlx::query("DELETE FROM blockchains WHERE key = 'blocks_admin'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete blocks_admin chain");
-            });
-        })
-        .join();
-    }
-}
 
 fn header(number: i64, hash: &str) -> ChainBlock {
     ChainBlock {
@@ -62,11 +21,7 @@ fn header(number: i64, hash: &str) -> ChainBlock {
 }
 
 async fn pool() -> TestPool {
-    let guard = BLOCKS_TEST_LOCK.lock().await;
-    dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let pool = TestPool::open(TEST_CHAIN, &BLOCKS_TEST_LOCK).await;
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -74,39 +29,31 @@ async fn pool() -> TestPool {
          ON CONFLICT (key) DO UPDATE
          SET processed_height = 0, confirmed_height = 0, node_height = 0, enabled = FALSE",
     )
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
-    sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'blocks_admin'")
-        .execute(&pool)
+
+    db::upsert_pending_block(&*pool, TEST_CHAIN, &header(10, "h10"))
+        .await
+        .unwrap();
+    db::upsert_pending_block(&*pool, TEST_CHAIN, &header(11, "h11"))
+        .await
+        .unwrap();
+    db::upsert_pending_block(&*pool, TEST_CHAIN, &header(12, "h12"))
+        .await
+        .unwrap();
+    db::confirm_blocks_up_to(&*pool, TEST_CHAIN, 10)
         .await
         .unwrap();
 
-    db::upsert_pending_block(&pool, TEST_CHAIN, &header(10, "h10"))
-        .await
-        .unwrap();
-    db::upsert_pending_block(&pool, TEST_CHAIN, &header(11, "h11"))
-        .await
-        .unwrap();
-    db::upsert_pending_block(&pool, TEST_CHAIN, &header(12, "h12"))
-        .await
-        .unwrap();
-    db::confirm_blocks_up_to(&pool, TEST_CHAIN, 10)
-        .await
-        .unwrap();
-
-    TestPool {
-        pool,
-        url,
-        _guard: guard,
-    }
+    pool
 }
 
 #[tokio::test]
 async fn first_page_returns_at_most_fifty_and_total_count() {
     let pool = pool().await;
-    let total = db::count_blocks(&pool, None, None).await.unwrap();
-    let page = db::list_blocks_page(&pool, None, None, None, None, 50, 0)
+    let total = db::count_blocks(&*pool, None, None).await.unwrap();
+    let page = db::list_blocks_page(&*pool, None, None, None, None, 50, 0)
         .await
         .unwrap();
 
@@ -119,10 +66,10 @@ async fn first_page_returns_at_most_fifty_and_total_count() {
 async fn chain_and_status_filters_narrow_list_and_count() {
     let pool = pool().await;
 
-    let chain_total = db::count_blocks(&pool, Some(TEST_CHAIN), None)
+    let chain_total = db::count_blocks(&*pool, Some(TEST_CHAIN), None)
         .await
         .unwrap();
-    let chain_page = db::list_blocks_page(&pool, Some(TEST_CHAIN), None, None, None, 50, 0)
+    let chain_page = db::list_blocks_page(&*pool, Some(TEST_CHAIN), None, None, None, 50, 0)
         .await
         .unwrap();
     assert_eq!(chain_total, 3);
@@ -133,11 +80,11 @@ async fn chain_and_status_filters_narrow_list_and_count() {
             .all(|block| block.blockchain_key == TEST_CHAIN)
     );
 
-    let confirmed_total = db::count_blocks(&pool, Some(TEST_CHAIN), Some("confirmed"))
+    let confirmed_total = db::count_blocks(&*pool, Some(TEST_CHAIN), Some("confirmed"))
         .await
         .unwrap();
     let confirmed_page = db::list_blocks_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         Some("confirmed"),
         None,
@@ -152,7 +99,7 @@ async fn chain_and_status_filters_narrow_list_and_count() {
     assert_eq!(confirmed_page[0].number, 10);
     assert_eq!(confirmed_page[0].confirmation_status, "confirmed");
 
-    let unknown_total = db::count_blocks(&pool, Some("missing_chain"), Some("pending"))
+    let unknown_total = db::count_blocks(&*pool, Some("missing_chain"), Some("pending"))
         .await
         .unwrap();
     assert_eq!(unknown_total, 0);
@@ -161,7 +108,7 @@ async fn chain_and_status_filters_narrow_list_and_count() {
 #[tokio::test]
 async fn get_block_returns_header_and_metadata() {
     let pool = pool().await;
-    let block = db::get_block(&pool, TEST_CHAIN, 11)
+    let block = db::get_block(&*pool, TEST_CHAIN, 11)
         .await
         .unwrap()
         .expect("block 11");
@@ -177,7 +124,7 @@ async fn get_block_returns_header_and_metadata() {
 #[tokio::test]
 async fn get_block_missing_returns_none() {
     let pool = pool().await;
-    let block = db::get_block(&pool, TEST_CHAIN, 99).await.unwrap();
+    let block = db::get_block(&*pool, TEST_CHAIN, 99).await.unwrap();
     assert!(block.is_none());
 }
 
@@ -185,7 +132,7 @@ async fn get_block_missing_returns_none() {
 async fn blocks_can_be_sorted_by_number() {
     let pool = pool().await;
     let asc = db::list_blocks_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("number"),
@@ -196,7 +143,7 @@ async fn blocks_can_be_sorted_by_number() {
     .await
     .unwrap();
     let desc = db::list_blocks_page(
-        &pool,
+        &*pool,
         Some(TEST_CHAIN),
         None,
         Some("number"),

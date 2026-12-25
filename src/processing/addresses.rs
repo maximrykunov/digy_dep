@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use sqlx::PgPool;
+use sqlx::PgConnection;
 
 use crate::chain::normalize_address;
 use crate::db;
@@ -9,7 +9,7 @@ use crate::db;
 use super::scan::RelevantTx;
 
 pub async fn resolve_addresses(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     blockchain_key: &str,
     adapter: &str,
     transactions: &[RelevantTx],
@@ -30,7 +30,7 @@ pub async fn resolve_addresses(
     let mut ids = HashMap::new();
     for address in needed {
         let id =
-            db::find_or_create_external_address(pool, blockchain_key, adapter, &address).await?;
+            db::find_or_create_external_address(conn, blockchain_key, adapter, &address).await?;
         ids.insert(address, id);
     }
     Ok(ids)

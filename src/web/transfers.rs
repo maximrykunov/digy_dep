@@ -6,14 +6,14 @@ use axum::routing::get;
 use serde::Deserialize;
 
 use crate::policy::{Action, Nav};
-use digy_dep::db::{self, Blockchain, TransferRow};
+use digy_dep::db::{self, Blockchain};
 
+use super::list::{PAGE_SIZE, last_page, nonempty, normalize_page, page_offset};
 use super::sort::{
     SortCol, finish_href, next_dir, normalize_dir, normalize_sort, push_param, sort_mark,
 };
+use super::views::TransferView;
 use super::{AppError, AppState, AuthUser, render, require};
-
-const PAGE_SIZE: i64 = 50;
 const STATUSES: [&str; 3] = ["pending", "confirmed", "orphaned"];
 const SORTS: [&str; 7] = ["chain", "txid", "from", "to", "amount", "asset", "status"];
 const DEFAULT_SORT: &str = "id";
@@ -56,18 +56,6 @@ struct TransfersTemplate {
     transfers: Vec<TransferView>,
 }
 
-struct TransferView {
-    blockchain_key: String,
-    txid: String,
-    from_address_id: i64,
-    to_address_id: i64,
-    from_address: String,
-    to_address: String,
-    amount: String,
-    asset_blockchain_key: String,
-    confirmation_status: String,
-}
-
 async fn index(
     State(state): State<AppState>,
     Query(query): Query<TransfersQuery>,
@@ -81,7 +69,7 @@ async fn index(
     let dir = normalize_dir(query.dir.as_deref(), DEFAULT_DIR);
     let found_count = db::count_transfers(&state.pool, chain.as_deref(), status.as_deref()).await?;
     let page = normalize_page(query.page.as_deref(), found_count);
-    let offset = (page - 1) * PAGE_SIZE;
+    let offset = page_offset(page);
     let transfers = db::list_transfers_page(
         &state.pool,
         chain.as_deref(),
@@ -174,31 +162,6 @@ async fn index(
     })
 }
 
-fn nonempty(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
-}
-
-fn last_page(total: i64) -> i64 {
-    if total <= 0 {
-        1
-    } else {
-        (total + PAGE_SIZE - 1) / PAGE_SIZE
-    }
-}
-
-fn normalize_page(raw: Option<&str>, total: i64) -> i64 {
-    let last = last_page(total);
-    let parsed = raw.and_then(|value| value.parse::<i64>().ok()).unwrap_or(1);
-    parsed.clamp(1, last)
-}
-
 fn list_href(
     chain: Option<&str>,
     status: Option<&str>,
@@ -234,18 +197,3 @@ fn sort_col(
     }
 }
 
-impl From<TransferRow> for TransferView {
-    fn from(row: TransferRow) -> Self {
-        Self {
-            blockchain_key: row.blockchain_key,
-            txid: row.txid,
-            from_address_id: row.from_address_id,
-            to_address_id: row.to_address_id,
-            from_address: row.from_address,
-            to_address: row.to_address,
-            amount: row.amount,
-            asset_blockchain_key: row.asset_blockchain_key,
-            confirmation_status: row.confirmation_status,
-        }
-    }
-}

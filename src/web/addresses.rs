@@ -7,14 +7,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::policy::{Action, CurrentUser, Nav};
-use digy_dep::db::{self, Address, Blockchain, TransferRow};
+use digy_dep::db::{self, Address, Blockchain};
 
+use super::list::{PAGE_SIZE, last_page, nonempty, normalize_page, page_offset};
 use super::sort::{
     SortCol, finish_href, next_dir, normalize_dir, normalize_sort, push_param, sort_mark,
 };
+use super::views::TransferView;
 use super::{AppError, AppState, AuthUser, FormMeta, checked, found, render, require};
 
-const PAGE_SIZE: i64 = 50;
 const ADDRESS_TYPES: [&str; 4] = ["deposit", "withdraw", "external", "service"];
 const STATUSES: [&str; 3] = ["free", "active", "archived"];
 const SORTS: [&str; 7] = [
@@ -96,7 +97,7 @@ struct AddressView {
 struct AddressTemplate {
     nav: Nav,
     address: AddressDetailView,
-    transfers: Vec<AddressTransferView>,
+    transfers: Vec<TransferView>,
 }
 
 struct AddressDetailView {
@@ -109,18 +110,6 @@ struct AddressDetailView {
     comment: String,
     cluster_id: String,
     metadata: String,
-}
-
-struct AddressTransferView {
-    blockchain_key: String,
-    txid: String,
-    from_address_id: i64,
-    to_address_id: i64,
-    from_address: String,
-    to_address: String,
-    amount: String,
-    asset_blockchain_key: String,
-    confirmation_status: String,
 }
 
 struct FormData {
@@ -164,7 +153,7 @@ async fn index(
     )
     .await?;
     let page = normalize_page(query.page.as_deref(), found_count);
-    let offset = (page - 1) * PAGE_SIZE;
+    let offset = page_offset(page);
     let addresses = db::list_addresses_page(
         &state.pool,
         blockchain_key.as_deref(),
@@ -284,7 +273,7 @@ async fn show(
         address: AddressDetailView::from(row),
         transfers: transfers
             .into_iter()
-            .map(AddressTransferView::from)
+            .map(TransferView::from)
             .collect(),
     })
 }
@@ -485,31 +474,6 @@ fn empty_to_none(value: &str) -> Option<&str> {
     if value.is_empty() { None } else { Some(value) }
 }
 
-fn nonempty(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
-}
-
-fn last_page(total: i64) -> i64 {
-    if total <= 0 {
-        1
-    } else {
-        (total + PAGE_SIZE - 1) / PAGE_SIZE
-    }
-}
-
-fn normalize_page(raw: Option<&str>, total: i64) -> i64 {
-    let last = last_page(total);
-    let parsed = raw.and_then(|value| value.parse::<i64>().ok()).unwrap_or(1);
-    parsed.clamp(1, last)
-}
-
 fn addresses_href(
     blockchain_key: Option<&str>,
     address_type: Option<&str>,
@@ -575,22 +539,6 @@ impl From<Address> for AddressDetailView {
                 .unwrap_or_default(),
             metadata: serde_json::to_string_pretty(&row.metadata)
                 .unwrap_or_else(|_| row.metadata.to_string()),
-        }
-    }
-}
-
-impl From<TransferRow> for AddressTransferView {
-    fn from(row: TransferRow) -> Self {
-        Self {
-            blockchain_key: row.blockchain_key,
-            txid: row.txid,
-            from_address_id: row.from_address_id,
-            to_address_id: row.to_address_id,
-            from_address: row.from_address,
-            to_address: row.to_address,
-            amount: row.amount,
-            asset_blockchain_key: row.asset_blockchain_key,
-            confirmation_status: row.confirmation_status,
         }
     }
 }

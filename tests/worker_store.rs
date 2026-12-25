@@ -1,57 +1,18 @@
-use std::ops::Deref;
+mod common;
 
 use chrono::{TimeZone, Utc};
 use digy_dep::chain::ChainBlock;
 use digy_dep::db;
 use serde_json::json;
+use tokio::sync::Mutex;
+
+use common::TestPool;
 use sqlx::postgres::PgPoolOptions;
 
-struct TestPool {
-    pool: sqlx::PgPool,
-    url: String,
-}
-
-impl Deref for TestPool {
-    type Target = sqlx::PgPool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pool
-    }
-}
-
-impl Drop for TestPool {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime for worker_store cleanup");
-            runtime.block_on(async move {
-                let pool = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect(&url)
-                    .await
-                    .expect("connect for worker_store cleanup");
-                sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_store'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete worker_store blocks");
-                sqlx::query("DELETE FROM blockchains WHERE key = 'worker_store'")
-                    .execute(&pool)
-                    .await
-                    .expect("delete worker_store chain");
-            });
-        })
-        .join();
-    }
-}
+static WORKER_STORE_LOCK: Mutex<()> = Mutex::const_new(());
 
 async fn pool() -> TestPool {
-    dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-    let pool = PgPoolOptions::new().connect(&url).await.unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let pool = TestPool::open("worker_store", &WORKER_STORE_LOCK).await;
     sqlx::query(
         "INSERT INTO blockchains (
              key, name, node_url, adapter, min_confirmations, enabled, poll_interval_secs
@@ -59,14 +20,10 @@ async fn pool() -> TestPool {
          ON CONFLICT (key) DO UPDATE
          SET processed_height = 0, confirmed_height = 0, node_height = 0, enabled = FALSE",
     )
-    .execute(&pool)
+    .execute(&*pool)
     .await
     .unwrap();
-    sqlx::query("DELETE FROM blocks WHERE blockchain_key = 'worker_store'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    TestPool { pool, url }
+    pool
 }
 
 fn header(number: i64, hash: &str) -> ChainBlock {
@@ -81,14 +38,14 @@ fn header(number: i64, hash: &str) -> ChainBlock {
 #[tokio::test]
 async fn upsert_rewrites_pending_header_when_hash_changes() {
     let pool = pool().await;
-    db::upsert_pending_block(&pool, "worker_store", &header(100, "hash-a"))
+    db::upsert_pending_block(&*pool, "worker_store", &header(100, "hash-a"))
         .await
         .unwrap();
-    db::upsert_pending_block(&pool, "worker_store", &header(100, "hash-b"))
+    db::upsert_pending_block(&*pool, "worker_store", &header(100, "hash-b"))
         .await
         .unwrap();
 
-    let blocks = db::list_recent_blocks(&pool, "worker_store", 20)
+    let blocks = db::list_recent_blocks(&*pool, "worker_store", 20)
         .await
         .unwrap();
     assert_eq!(blocks[0].block_hash, "hash-b");
